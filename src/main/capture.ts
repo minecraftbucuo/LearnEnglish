@@ -11,6 +11,10 @@ const VK_CONTROL = 0x11
 const VK_MENU = 0x12 // Alt
 const VK_LWIN = 0x5b
 const VK_RWIN = 0x5c
+const VK_LSHIFT = 0xa0
+const VK_RSHIFT = 0xa1
+const VK_LMENU = 0xa4
+const VK_RMENU = 0xa5
 const VK_C = 0x43
 const KEYEVENTF_KEYUP = 0x0002
 const INPUT_SIZE = 40 // x64 sizeof(INPUT)
@@ -46,7 +50,11 @@ function pressCtrlC(): boolean {
   if (!sendInput) return false
   try {
     const events: [number, number][] = [
+      [VK_LSHIFT, KEYEVENTF_KEYUP],
+      [VK_RSHIFT, KEYEVENTF_KEYUP],
       [VK_SHIFT, KEYEVENTF_KEYUP],
+      [VK_LMENU, KEYEVENTF_KEYUP],
+      [VK_RMENU, KEYEVENTF_KEYUP],
       [VK_MENU, KEYEVENTF_KEYUP],
       [VK_LWIN, KEYEVENTF_KEYUP],
       [VK_RWIN, KEYEVENTF_KEYUP],
@@ -95,10 +103,11 @@ export async function captureSelectedText(): Promise<CaptureResult> {
   const t0 = Date.now()
   const seq0 = getClipboardSeq ? getClipboardSeq() : -1
 
-  // 防呆：若我们的弹窗正持有焦点，先隐藏，保证 Ctrl+C 落在目标应用上
+  // 防呆：若我们的弹窗正持有焦点，先隐藏并稍等系统归还焦点，保证 Ctrl+C 落在目标应用上
   const focused = BrowserWindow.getFocusedWindow()
   if (focused && focused === getPopupWindow()) {
     focused.hide()
+    await sleep(30)
   }
 
   const injected = pressCtrlC()

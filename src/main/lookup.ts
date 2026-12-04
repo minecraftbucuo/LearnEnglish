@@ -60,7 +60,7 @@ function popupSend(channel: string, payload: unknown): void {
 
 // ---------- 触发入口 ----------
 
-/** Alt+Q：抓取选中文本并查词（弹窗无焦点瞬现，抓取完成后聚焦并填充内容） */
+/** Alt+Q：先抓取选中文本，再弹窗聚焦并查词（避免首次 showInactive 抢焦点导致抓词失败） */
 export async function triggerLookup(): Promise<void> {
   // 应用内快捷查词：焦点在自家窗口时直接读渲染层选区，不走剪贴板（模拟的 Ctrl+C 也打不进自己）
   const focused = BrowserWindow.getFocusedWindow()
@@ -104,9 +104,7 @@ export async function triggerLookup(): Promise<void> {
   const noProvider = !settings.providers.length || !settings.activeProviderId
   const preId = randomUUID()
 
-  if (process.platform !== 'win32') {
-    // Linux 最小版：暂不做自动抓词（Windows 版靠 user32.dll 模拟 Ctrl+C，不可移植），
-    // 直接弹出聚焦的查询窗，复用「未抓到 → 手动输入」链路进入手动查询模式
+  const openManualInput = (): void => {
     showPopupNearCursor(true)
     popupSend(CH.LOOKUP_START, {
       lookupId: preId,
@@ -119,25 +117,20 @@ export async function triggerLookup(): Promise<void> {
       capturing: true
     })
     popupSend(CH.LOOKUP_FAILED, { lookupId: preId })
+  }
+
+  if (process.platform !== 'win32') {
+    // Linux 最小版：暂不做自动抓词（Windows 版靠 user32.dll 模拟 Ctrl+C，不可移植），
+    // 直接弹出聚焦的查询窗，复用「未抓到 → 手动输入」链路进入手动查询模式
+    openManualInput()
     return
   }
 
-  // 先无焦点弹窗占位（不能抢焦点，否则模拟的 Ctrl+C 会打到弹窗上）
-  showPopupNearCursor(false)
-  popupSend(CH.LOOKUP_START, {
-    lookupId: preId,
-    text: '',
-    source: 'selection',
-    entryId: null,
-    isStarred: false,
-    hasStructured: false,
-    noProvider,
-    capturing: true
-  })
-
+  // 先抓词再弹窗：Windows 下未显示过的 BrowserWindow 首次 showInactive() 容易短暂抢走焦点，
+  // 若提前弹窗会导致模拟的 Ctrl+C 打到自家弹窗上（表现：开机第一次 Alt+Q 必然抓不到词）
   const cap = await captureSelectedText()
   if (!cap.ok) {
-    popupSend(CH.LOOKUP_FAILED, { lookupId: preId })
+    openManualInput()
     return
   }
   startLookup({ text: cap.text, source: 'selection' })
