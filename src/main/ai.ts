@@ -39,6 +39,8 @@ function buildBody(opts: StreamOptions, withThinking: boolean): string {
 /** 流式对话，逐段 yield 增量文本 */
 export async function* streamChat(opts: StreamOptions): AsyncGenerator<string> {
   const url = `${trimBaseURL(opts.provider.baseURL)}/chat/completions`
+  const timeout = AbortSignal.timeout(90_000)
+  const signal = opts.signal ? AbortSignal.any([opts.signal, timeout]) : timeout
   const t0 = Date.now()
   let res = await fetch(url, {
     method: 'POST',
@@ -47,7 +49,7 @@ export async function* streamChat(opts: StreamOptions): AsyncGenerator<string> {
       Authorization: `Bearer ${opts.provider.apiKey}`
     },
     body: buildBody(opts, true),
-    signal: opts.signal
+    signal
   })
   // 个别供应商不认识 thinking 参数会返回 4xx：自动去掉该参数重试一次
   if (!res.ok && opts.provider.disableThinking) {
@@ -61,7 +63,7 @@ export async function* streamChat(opts: StreamOptions): AsyncGenerator<string> {
           Authorization: `Bearer ${opts.provider.apiKey}`
         },
         body: buildBody(opts, false),
-        signal: opts.signal
+        signal
       })
     } else {
       res = new Response(errBody, { status: res.status, statusText: res.statusText })
@@ -97,7 +99,8 @@ export async function* streamChat(opts: StreamOptions): AsyncGenerator<string> {
       buf = buf.slice(nl + 1)
       if (!line.startsWith('data:')) continue
       const payload = line.slice(5).trim()
-      if (!payload || payload === '[DONE]') continue
+      if (payload === '[DONE]') return
+      if (!payload) continue
       try {
         const j = JSON.parse(payload)
         if (j.error) throw new Error(j.error.message ?? 'API 流式返回错误')

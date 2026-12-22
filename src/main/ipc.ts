@@ -62,8 +62,8 @@ export function registerIpc(): void {
   ipcMain.handle(CH.AI_NESTED_LOOKUP, (_e, text: string, context?: string) =>
     createNestedLookup(text, context)
   )
-  ipcMain.handle(CH.AI_LOOKUP_UPDATE_TEXT, (_e, lookupId: string, text: string, force?: boolean) =>
-    updateLookupText(lookupId, text, force)
+  ipcMain.handle(CH.AI_LOOKUP_UPDATE_TEXT, (_e, lookupId: string, text: string) =>
+    updateLookupText(lookupId, text)
   )
   ipcMain.handle(CH.STAR_CURRENT, (_e, lookupId: string) => starCurrent(lookupId))
 
@@ -89,10 +89,10 @@ export function registerIpc(): void {
     broadcast(CH.ENTRIES_CHANGED)
     return result
   })
-  ipcMain.handle(CH.ENTRY_UPDATE_TEXT, (_e, id: number, text: string, force?: boolean) => {
+  ipcMain.handle(CH.ENTRY_UPDATE_TEXT, (_e, id: number, text: string) => {
     const t = String(text ?? '').trim()
     if (!t || t.length > 2000) return { ok: false as const, message: '文本为空或过长' }
-    if (!force && findTextDuplicate(t, id)) return { ok: false as const, duplicate: true }
+    if (findTextDuplicate(t, id)) return { ok: false as const, message: '已有同名词条，未修改任何记录。' }
     const entry = updateEntryText(id, t)
     if (!entry) return { ok: false as const, message: '词条不存在' }
     broadcast(CH.ENTRIES_CHANGED)

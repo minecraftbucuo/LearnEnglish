@@ -29,6 +29,7 @@ export interface AiErrorPayload {
 
 export interface LookupFailedPayload {
   lookupId: string
+  message?: string
 }
 
 export interface OverlayStartPayload {
@@ -86,12 +87,8 @@ export interface Api {
   // ---- AI 查询 ----
   aiStart(lookupId: string, force?: boolean): Promise<void>
   nestedLookup(text: string, context?: string): Promise<NestedLookupResult>
-  /** 弹窗标题修正查询文本。duplicate=true 表示存在同文本词条且未保存（重试时传 force） */
-  updateLookupText(
-    lookupId: string,
-    text: string,
-    force?: boolean
-  ): Promise<{ ok: boolean; duplicate?: boolean; entryId: number | null; message?: string }>
+  /** 词条重名时保留两侧记录，不做隐式合并。 */
+  updateLookupText(lookupId: string, text: string): Promise<{ ok: boolean; entryId: number | null; message?: string }>
   aiFollowup(lookupId: string, question: string): Promise<void>
   aiAbort(lookupId: string): Promise<void>
   starCurrent(lookupId: string): Promise<{ starred: boolean; entryId: number | null }>
@@ -104,12 +101,7 @@ export interface Api {
   /** 标记/取消熟记：熟记的词条退出所有复习队列 */
   entrySetMastered(id: number, mastered: boolean): Promise<Entry | null>
   entryDelete(id: number): Promise<void>
-  /** 修正词条文本。duplicate=true 表示存在同文本的其他词条且未保存（重试时传 force） */
-  entryUpdateText(
-    id: number,
-    text: string,
-    force?: boolean
-  ): Promise<{ ok: boolean; duplicate?: boolean; message?: string }>
+  entryUpdateText(id: number, text: string): Promise<{ ok: boolean; message?: string }>
   entryChatAsk(entryId: number, question: string, chatId: string): Promise<void>
   entryChatAbort(chatId: string): Promise<void>
   entryChatList(entryId: number): Promise<EntryChat[]>

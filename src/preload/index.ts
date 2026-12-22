@@ -21,8 +21,7 @@ const api: Api = {
 
   aiStart: (lookupId, force = false) => ipcRenderer.invoke(CH.AI_START, lookupId, force),
   nestedLookup: (text, context) => ipcRenderer.invoke(CH.AI_NESTED_LOOKUP, text, context),
-  updateLookupText: (lookupId, text, force = false) =>
-    ipcRenderer.invoke(CH.AI_LOOKUP_UPDATE_TEXT, lookupId, text, force),
+  updateLookupText: (lookupId, text) => ipcRenderer.invoke(CH.AI_LOOKUP_UPDATE_TEXT, lookupId, text),
   aiFollowup: (lookupId, question) => ipcRenderer.invoke(CH.AI_FOLLOWUP, lookupId, question),
   aiAbort: (lookupId) => ipcRenderer.invoke(CH.AI_ABORT, lookupId),
   starCurrent: (lookupId) => ipcRenderer.invoke(CH.STAR_CURRENT, lookupId),
@@ -33,8 +32,7 @@ const api: Api = {
   entryToggleSuspend: (id) => ipcRenderer.invoke(CH.ENTRY_TOGGLE_SUSPEND, id),
   entrySetMastered: (id, mastered) => ipcRenderer.invoke(CH.ENTRY_SET_MASTERED, id, mastered),
   entryDelete: (id) => ipcRenderer.invoke(CH.ENTRY_DELETE, id),
-  entryUpdateText: (id, text, force = false) =>
-    ipcRenderer.invoke(CH.ENTRY_UPDATE_TEXT, id, text, force),
+  entryUpdateText: (id, text) => ipcRenderer.invoke(CH.ENTRY_UPDATE_TEXT, id, text),
   entryChatAsk: (entryId, question, chatId) =>
     ipcRenderer.invoke(CH.ENTRY_CHAT_ASK, entryId, question, chatId),
   entryChatAbort: (chatId) => ipcRenderer.invoke(CH.ENTRY_CHAT_ABORT, chatId),

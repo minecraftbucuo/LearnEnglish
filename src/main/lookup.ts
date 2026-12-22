@@ -163,26 +163,17 @@ export async function confirmScreenshot(rect: {
 }): Promise<void> {
   hideOverlay()
   await sleep(90) // 等覆盖层从屏幕上消失，避免把自己截进去
+  const preId = randomUUID()
+  const settings = getSettings()
+  showPopupNearCursor(false)
+  popupSend(CH.LOOKUP_START, {
+    lookupId: preId, text: '', source: 'selection', entryId: null, isStarred: false,
+    hasStructured: false, noProvider: !settings.providers.length, capturing: true
+  })
   try {
     const overlay = getOverlayWindow()
     if (!overlay) throw new Error('覆盖层窗口不存在')
     const cap = captureRegionByHwnd(overlay.getNativeWindowHandle(), overlayScaleFactor, rect)
-
-    // 先弹占位框（转文字期间），转出的文字就是普通查词的输入
-    const settings = getSettings()
-    const noProvider = !settings.providers.length || !settings.activeProviderId
-    const preId = randomUUID()
-    showPopupNearCursor(false)
-    popupSend(CH.LOOKUP_START, {
-      lookupId: preId,
-      text: '',
-      source: 'selection',
-      entryId: null,
-      isStarred: false,
-      hasStructured: false,
-      noProvider,
-      capturing: true
-    })
 
     const text = await transcribeImage(cap.dataUrl)
     if (!text) {
@@ -192,6 +183,7 @@ export async function confirmScreenshot(rect: {
     // 转出的文字按普通查询链路走
     startLookup({ text, source: 'selection' })
   } catch (err) {
+    popupSend(CH.LOOKUP_FAILED, { lookupId: preId, message: '截图识别失败：' + String(err) })
     console.error('[lookup] 截图确认失败:', err)
   }
 }
@@ -212,7 +204,8 @@ async function transcribeImage(imageDataUrl: string): Promise<string> {
     },
     { role: 'user', content: parts }
   ]
-  const model = provider.visionModel || provider.chatModel
+  const model = provider.visionModel
+  if (!model) throw new Error('请先在设置中配置视觉模型。')
   let full = ''
   for await (const delta of streamChat({ provider, model, messages })) {
     full += delta
@@ -317,35 +310,20 @@ export async function runAi(lookupId: string, force = false): Promise<void> {
   const kind = session.kind
   const hasAnswer = session.messages.some((m) => m.role === 'assistant')
 
-  if (force) {
-    // 重新生成：丢弃历史，回到首答的卡片模式
-    session.messages = buildLookupMessages(kind, session.text, settings.promptCards)
-    // 句中释义：追加原句上下文说明（位于用户问题之前，仅首答构建时注入一次）
-    if (session.context)
-      session.messages.push({ role: 'system', content: contextGuide(session.text, session.context) })
-  } else if (hasAnswer) {
-    // 追问：换成对话模式的系统提示，只保留对话历史。
-    // 首答那套卡片提示词里有「无论用户发来什么都当作要讲解的词条」+ AI_DATA + 强制小节结构，
-    // 留在上下文里会被模型当成「再查一次词」，答出来就和上文无关（看起来像没关联）。
+  if (!force && (hasAnswer || session.cachedMarkdown)) {
     const history = session.messages.filter((m) => m.role !== 'system')
+    if (!hasAnswer && session.cachedMarkdown) {
+      history.unshift({ role: 'user', content: session.text }, { role: 'assistant', content: session.cachedMarkdown })
+    }
     session.messages = [
-      {
-        role: 'system',
-        content: buildFollowupSystem(kind, session.text, settings.promptCards, session.context)
-      },
+      { role: 'system', content: buildFollowupSystem(kind, session.text, settings.promptCards, session.context) },
       ...history
     ]
   } else {
-    // 首答，或缓存命中后的第一次追问：补齐首答上下文。
-    // 缓存态会话里没有首答消息，要把缓存讲解作为 assistant 历史带上，模型才有东西可「接」。
-    const pending = session.messages[0]?.role === 'system'
-      ? []
-      : session.messages.filter((m) => m.role === 'user')
-    const first = buildLookupMessages(kind, session.text, settings.promptCards)
-    if (session.context)
-      first.push({ role: 'system', content: contextGuide(session.text, session.context) })
-    if (session.cachedMarkdown) first.push({ role: 'assistant', content: session.cachedMarkdown })
-    session.messages = [...first, ...pending]
+    session.messages = buildLookupMessages(kind, session.text, settings.promptCards)
+    if (session.context) {
+      session.messages.splice(1, 0, { role: 'system', content: contextGuide(session.text, session.context) })
+    }
   }
 
   const model = provider.chatModel
@@ -373,17 +351,17 @@ export async function runAi(lookupId: string, force = false): Promise<void> {
     }
   } catch (err) {
     session.streaming = false
-    if (err instanceof Error && err.name === 'AbortError') {
-      finishStream(session, full, isInitial, force)
-      return
-    }
     popupSend(CH.AI_ERROR, {
       lookupId,
-      message: err instanceof Error ? err.message : String(err)
+      message: session.controller.signal.aborted ? '已取消' : err instanceof Error ? err.message : String(err)
     })
     return
   }
   session.streaming = false
+  if (session.controller.signal.aborted || !extractAiData(full).markdown) {
+    popupSend(CH.AI_ERROR, { lookupId, message: session.controller.signal.aborted ? '已取消' : '模型未返回正文' })
+    return
+  }
   console.log(
     `[ai] 完成 总耗时 ${Date.now() - t0}ms 输出 ${full.length} 字符 (${provider.name}/${model})`
   )
@@ -405,33 +383,14 @@ function finishStream(
   // 句中释义的正文是针对特定句子的解释，不作为词条的通用讲解缓存（下次双击同词应为新一轮句中释义）
   const cacheMarkdown = isInitial && !session.context
   let finalEntry = preExisting
-  if (structured && markdown) {
-    const type: EntryType =
-      structured.type === 'word' || structured.type === 'sentence'
-        ? structured.type
-        : session.kind === 'word' || session.kind === 'zh_word'
-          ? 'word'
-          : 'sentence'
-    finalEntry = finalEntry ?? upsertLookup({
-      text: session.text || '（未识别出文本）',
-      type,
-      source: session.source
-    })
-    const saved = saveStructured(finalEntry.id, structured, cacheMarkdown ? markdown : undefined)
-    if (saved) finalEntry = saved
+  if (isInitial && markdown) {
+    const type = structured?.type === 'word' || structured?.type === 'sentence'
+      ? structured.type
+      : session.kind === 'word' || session.kind === 'zh_word' ? 'word' : 'sentence'
+    finalEntry ??= upsertLookup({ text: session.text, type, source: session.source, context: session.context })
+    finalEntry = saveStructured(finalEntry.id, structured, cacheMarkdown ? markdown : undefined, session.context) ?? finalEntry
     session.entryId = finalEntry.id
     session.isStarred = finalEntry.isStarred
-  } else if (cacheMarkdown && finalEntry && markdown) {
-    // 模型没输出结构化数据，但正文可用：仍缓存正文
-    const saved = saveStructured(finalEntry.id, null, markdown)
-    if (saved) finalEntry = saved
-  } else if (!finalEntry && session.text) {
-    finalEntry = upsertLookup({
-      text: session.text,
-      type: session.kind === 'word' || session.kind === 'zh_word' ? 'word' : 'sentence',
-      source: session.source
-    })
-    session.entryId = finalEntry.id
   }
 
   // 记入会话历史（供追问）
@@ -513,20 +472,19 @@ export function unstarEntry(entryId: number): void {
   setStarred(entryId, false)
 }
 
-/** 弹窗标题修正查询文本（抓取缺漏字母时）：更新会话文本与类型，并同步词条记录。
- *  之后的重新生成/追问都按修正后的文本走；duplicate=true 表示新文本与已有词条重复且未保存 */
+/** 重名时不能直接修改主键所指的记录，也不能把历史静默合并到另一条。 */
 export function updateLookupText(
   lookupId: string,
-  text: string,
-  force = false
-): { ok: boolean; duplicate?: boolean; entryId: number | null; message?: string } {
+  text: string
+): { ok: boolean; entryId: number | null; message?: string } {
   const t = text.trim()
   if (!t || t.length > 2000) return { ok: false, entryId: null, message: '文本为空或过长' }
   const session = sessions.get(lookupId)
   if (!session) return { ok: false, entryId: null, message: '会话不存在' }
   if (t === session.text) return { ok: true, entryId: session.entryId }
-  if (!force && findTextDuplicate(t, session.entryId ?? -1))
-    return { ok: false, duplicate: true, entryId: session.entryId }
+  if (findTextDuplicate(t, session.entryId ?? -1)) {
+    return { ok: false, entryId: session.entryId, message: '已有同名词条，未修改任何记录。' }
+  }
   session.text = t
   session.kind = isZhContent(t)
     ? isZhShort(t)
@@ -623,6 +581,10 @@ export async function relookupEntry(
   )
 
   const { markdown, data } = extractAiData(full)
+  if (controller.signal.aborted || !markdown) {
+    relookupSend(sender, CH.ENTRY_RELOOKUP_ERROR, { relookupId, message: controller.signal.aborted ? '已取消' : '模型未返回正文' })
+    return
+  }
   const saved = saveStructured(entryId, sanitizeStructured(data), markdown)
   if (!saved) {
     relookupSend(sender, CH.ENTRY_RELOOKUP_ERROR, { relookupId, message: '词条已被删除' })

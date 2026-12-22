@@ -289,13 +289,14 @@ export function findTextDuplicate(text: string, excludeId: number): Entry | null
   return r ? rowToEntry(r) : null
 }
 
-/** 修改词条文本（修正抓取缺漏字母等）：按新文本重算词/句类型并刷新 updated_at。
+/** 修改词条文本（修正抓取缺漏字母等）：按新文本重算词/句类型。
  *  讲解内容不变，保存后可在详情页「重新查询」按正确文本重新生成。 */
 export function updateEntryText(id: number, text: string): Entry | null {
   const t = text.trim()
   if (!t) return getEntryById(id)
   const cur = getEntryById(id)
   if (!cur || cur.text === t) return cur
+  if (findTextDuplicate(t, id)) return null
   const type: EntryType = isZhContent(t)
     ? isZhShort(t)
       ? 'word'
@@ -303,12 +304,7 @@ export function updateEntryText(id: number, text: string): Entry | null {
     : isSingleWord(t)
       ? 'word'
       : 'sentence'
-  db.prepare('UPDATE entries SET text = ?, type = ?, updated_at = ? WHERE id = ?').run(
-    t,
-    type,
-    nowIso(),
-    id
-  )
+  db.prepare('UPDATE entries SET text = ?, type = ? WHERE id = ?').run(t, type, id)
   return getEntryById(id)
 }
 
@@ -331,8 +327,10 @@ function withTargetsBold(structured: StructuredData, word: string): StructuredDa
 export function saveStructured(
   id: number,
   structured: StructuredData | null,
-  markdown?: string
+  markdown?: string,
+  context?: string
 ): Entry | null {
+  if (context) db.prepare('UPDATE entries SET context = ? WHERE id = ?').run(context, id)
   if (structured) {
     // 每次保存都自动补粗（本地正则，无 API 开销），保证结构化例句与全文讲解的加粗一致
     const bolded = withTargetsBold(structured, getEntryById(id)?.text.trim() ?? '')
@@ -737,8 +735,8 @@ export function addEntryChat(entryId: number, question: string, answer: string):
 
 export function listEntryChats(entryId: number): EntryChat[] {
   return db
-    .prepare('SELECT * FROM entry_chats WHERE entry_id = ? ORDER BY created_at, id')
-    .all(entryId) as unknown as EntryChat[]
+    .prepare('SELECT id, entry_id AS entryId, question, answer, created_at AS createdAt FROM entry_chats WHERE entry_id = ? ORDER BY created_at, id')
+    .all(entryId) as EntryChat[]
 }
 
 export function deleteEntryChat(id: number): void {

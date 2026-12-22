@@ -371,7 +371,11 @@ function EntryDetail({
     const chatId = crypto.randomUUID()
     setPending({ chatId, entryId: entry.id, question: q, answer: '', error: null })
     setChatQ('')
-    await window.api.entryChatAsk(entry.id, q, chatId)
+    try {
+      await window.api.entryChatAsk(entry.id, q, chatId)
+    } catch (err) {
+      setPending((p) => p?.chatId === chatId ? { ...p, error: String(err) } : p)
+    }
   }
   async function delChat(id: number): Promise<void> {
     await window.api.entryChatDelete(id)
@@ -410,16 +414,7 @@ function EntryDetail({
     setEditingText(false)
     const t = editVal.trim()
     if (!t || t === entry.text) return
-    let r = await window.api.entryUpdateText(entry.id, t)
-    if (!r.ok && r.duplicate) {
-      const ok = await window.api.confirm({
-        message: `已存在文本相同的词条，仍要保存为「${t.slice(0, 40)}」吗？`,
-        detail: '保存后两条词条文本相同，后续划词会命中已有那条。',
-        okLabel: '仍然保存'
-      })
-      if (!ok) return
-      r = await window.api.entryUpdateText(entry.id, t, true)
-    }
+    const r = await window.api.entryUpdateText(entry.id, t)
     if (!r.ok) {
       await window.api.alert(r.message ?? '保存失败')
       return

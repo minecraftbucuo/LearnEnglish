@@ -68,6 +68,7 @@ export default function App(): React.JSX.Element {
   // 嵌套卡各自的追问输入框内容（按 lookupId 分键）
   const [cardInputs, setCardInputs] = useState<Record<string, string>>({})
   const bodyRef = useRef<HTMLDivElement>(null)
+  const followEnd = useRef(true)
   const lookupIdRef = useRef<string | null>(null) // 根会话
 
   useEffect(() => {
@@ -86,6 +87,10 @@ export default function App(): React.JSX.Element {
           return
         }
         lookupIdRef.current = p.lookupId
+        followEnd.current = !p.cachedMarkdown
+        if (bodyRef.current) bodyRef.current.scrollTop = 0
+        setCardInputs({})
+        setManual(false)
         setSession(p)
         setError(null)
         setStarred(p.isStarred)
@@ -112,8 +117,9 @@ export default function App(): React.JSX.Element {
           void window.api.aiStart(p.lookupId)
         }
       }),
-      window.api.onLookupFailed(({ lookupId }) => {
+      window.api.onLookupFailed(({ lookupId, message }) => {
         if (lookupId !== lookupIdRef.current) return
+        setError(message ?? null)
         // 没抓到选中文本 → 转为手动查询模式（自己输入单词查询）
         setCapturing(false)
         setStreaming(false)
@@ -194,7 +200,7 @@ export default function App(): React.JSX.Element {
   // 自动滚动到底部
   useEffect(() => {
     const el = bodyRef.current
-    if (el) el.scrollTop = el.scrollHeight
+    if (el && followEnd.current) el.scrollTop = el.scrollHeight
   }, [items, error, capturing])
 
   // 快捷键：Esc 先弹出嵌套卡再关闭；Ctrl+S 划重点
@@ -239,6 +245,7 @@ export default function App(): React.JSX.Element {
     context: string | null
   }): void {
     const fromCache = !!n.cachedMarkdown
+    followEnd.current = true
     setItems((xs) => [
       ...xs,
       {
@@ -295,6 +302,8 @@ export default function App(): React.JSX.Element {
   async function send(): Promise<void> {
     const q = input.trim()
     if (!q || streaming) return
+    followEnd.current = true
+    setError(null)
     // 手动查询模式：无会话/空文本时，输入即为发起查询
     const lastBubble = [...items].reverse().find((x) => x.kind === 'bubble')
     if (manual || !lookupIdRef.current || lastBubble?.role !== 'assistant') {
@@ -373,16 +382,7 @@ export default function App(): React.JSX.Element {
     const old = session?.text ?? ''
     const t = titleVal.trim()
     if (!id || !t || t === old) return
-    let r = await window.api.updateLookupText(id, t)
-    if (!r.ok && r.duplicate) {
-      const ok = await window.api.confirm({
-        message: `已存在文本相同的词条，仍要改为「${t.slice(0, 40)}」吗？`,
-        detail: '改完会挂在已有那条词条上，追问与复习进度也一并归到它。',
-        okLabel: '仍然修改'
-      })
-      if (!ok) return
-      r = await window.api.updateLookupText(id, t, true)
-    }
+    const r = await window.api.updateLookupText(id, t)
     if (!r.ok) {
       await window.api.alert(r.message ?? '保存失败')
       return
@@ -487,6 +487,9 @@ export default function App(): React.JSX.Element {
       {/* 正文（双击单词即可在下方追加该词的讲解卡片） */}
       <div
         ref={bodyRef}
+        onScroll={({ currentTarget: el }) => {
+          followEnd.current = el.scrollHeight - el.scrollTop - el.clientHeight < 32
+        }}
         className="min-h-0 flex-1 select-text space-y-3 overflow-y-auto px-3.5 py-3"
         onDoubleClick={(e) => {
           const target = e.target as HTMLElement
@@ -571,15 +574,11 @@ export default function App(): React.JSX.Element {
                   title="划入重点"
                   onClick={() => {
                     void window.api.starCurrent(it.card.lookupId).then((r) => {
-                      if (r.starred) {
-                        setItems((xs) =>
-                          xs.map((x) =>
-                            x.kind === 'nested' && x.card.lookupId === it.card.lookupId
-                              ? { ...x, card: { ...x.card, starred: true } }
-                              : x
-                          )
-                        )
-                      }
+                      setItems((xs) => xs.map((x) =>
+                        x.kind === 'nested' && x.card.lookupId === it.card.lookupId
+                          ? { ...x, card: { ...x.card, starred: r.starred } }
+                          : x
+                      ))
                     })
                   }}
                   className={`rounded px-1 py-0.5 text-[11px] transition hover:bg-zinc-800 ${
@@ -730,6 +729,8 @@ export default function App(): React.JSX.Element {
   async function regenerate(): Promise<void> {
     const id = lookupIdRef.current
     if (!id || streaming || !session) return
+    setError(null)
+    followEnd.current = true
     setFromCache(false)
     setItems([{ kind: 'bubble', role: 'user', content: session.text }])
     setStreaming(true)
