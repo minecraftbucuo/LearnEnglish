@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { CheckCheck, ChevronLeft, ChevronRight, Pause, Play, RefreshCw, Search, SlidersHorizontal, Star, Trash2, Volume2, X } from 'lucide-react'
+import { Check, CheckCheck, ChevronLeft, ChevronRight, Pause, Play, RefreshCw, Search, SlidersHorizontal, Star, Trash2, Volume2, X } from 'lucide-react'
 import type { EntriesFilter, Entry, EntryChat, EntryType, ReviewWordStatus } from '@shared/types'
 import { fmtDateTime, isZhText, speak } from '../../utils'
 import { EmText } from '../../components/EmText'
 import { Choice } from '../../components/Choice'
+import { DateFilter, localDay, type DateFilterValue } from '../../components/DateFilter'
 import { Md } from '../../components/Md'
 
 type TypeFilter = EntryType | 'all'
@@ -54,41 +55,9 @@ export function LibraryPage({
   const [starredOnly, setStarredOnly] = useState(false)
   const [masteredOnly, setMasteredOnly] = useState(false)
   const [status, setStatus] = useState<ReviewWordStatus | null>(initialStatus ?? null)
-  // 时间筛选：预设区间或指定某一天（本地日期 YYYY-MM-DD）
-  const [datePreset, setDatePreset] = useState<'today' | '7d' | '30d' | 'day' | null>(null)
-  const [dateRange, setDateRange] = useState<{ from?: string; to?: string }>({})
-
-  const dayStr = (d: Date): string => {
-    const p = (n: number): string => String(n).padStart(2, '0')
-    return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`
-  }
-
-  function setDate(preset: 'today' | '7d' | '30d' | 'day', day?: string): void {
-    if (preset === 'day' && day) {
-      setDatePreset('day')
-      setDateRange({ from: day, to: day })
-      return
-    }
-    if (datePreset === preset) {
-      setDatePreset(null)
-      setDateRange({})
-      return
-    }
-    const now = new Date()
-    if (preset === 'today') {
-      setDateRange({ from: dayStr(now), to: dayStr(now) })
-    } else {
-      const from = new Date(now)
-      from.setDate(now.getDate() - (preset === '7d' ? 6 : 29))
-      setDateRange({ from: dayStr(from), to: dayStr(now) })
-    }
-    setDatePreset(preset)
-  }
-
-  function clearDate(): void {
-    setDatePreset(null)
-    setDateRange({})
-  }
+  const [dateRange, setDateRange] = useState<DateFilterValue>(null)
+  const createdFrom = dateRange ? localDay(dateRange.from) : undefined
+  const createdTo = dateRange ? localDay(dateRange.to) : undefined
 
   const [filtersOpen, setFiltersOpen] = useState(false)
   const [sort, setSort] = useState<NonNullable<EntriesFilter['sort']>>('recent')
@@ -98,21 +67,21 @@ export function LibraryPage({
   const listRef = useRef<HTMLDivElement>(null)
   const request = useRef(0)
   const selectedId = selected?.id
-  const filtered = !!(starredOnly || masteredOnly || status || datePreset || type !== 'all')
+  const filtered = !!(starredOnly || masteredOnly || status || dateRange || type !== 'all')
   const load = useCallback(async (): Promise<void> => {
     const token = ++request.current
     const items = await window.api.entriesList({
       query: query.trim() || undefined, type, starredOnly, masteredOnly, sort,
-      reviewStatus: status ?? undefined, createdFrom: dateRange.from, createdTo: dateRange.to,
+      reviewStatus: status ?? undefined, createdFrom, createdTo,
       limit: pageSize + 1, offset: page * pageSize
     })
     if (token !== request.current) return
     if (!items.length && page > 0) { setPage((n) => n - 1); return }
     setHasMore(items.length > pageSize)
     setEntries(items.slice(0, pageSize))
-  }, [query, type, starredOnly, masteredOnly, status, sort, page, dateRange])
+  }, [query, type, starredOnly, masteredOnly, status, sort, page, createdFrom, createdTo])
 
-  useEffect(() => { setPage(0) }, [query, type, starredOnly, masteredOnly, status, sort, dateRange])
+  useEffect(() => { setPage(0) }, [query, type, starredOnly, masteredOnly, status, sort, createdFrom, createdTo])
   useEffect(() => {
     if (listRef.current) listRef.current.scrollTop = 0
     void load()
@@ -133,10 +102,9 @@ export function LibraryPage({
     setMasteredOnly(false)
     setStatus(null)
     setType('all')
-    clearDate()
+    setDateRange(null)
   }
 
-  const field = 'min-w-0 rounded-md border border-zinc-700 bg-zinc-900 p-1.5 text-xs text-zinc-300'
   return (
     <div className="flex h-full">
       <div className="flex min-w-0 flex-1 flex-col">
@@ -172,17 +140,15 @@ export function LibraryPage({
                   { value: '', label: '全部状态' }, { value: 'new', label: '未学' }, { value: 'due', label: '待复习' },
                   { value: 'today', label: '今日新学' }, { value: 'learned', label: '已学' }
                 ]} />
-                <Choice<NonNullable<typeof datePreset> | ''> compact label="添加日期" value={datePreset ?? ''} onChange={(value) => {
-                  if (!value) clearDate()
-                  else setDate(value, value === 'day' ? dayStr(new Date()) : undefined)
-                }} options={[
-                  { value: '', label: '全部时间' }, { value: 'today', label: '今天' }, { value: '7d', label: '近 7 天' },
-                  { value: '30d', label: '近 30 天' }, { value: 'day', label: '指定日期' }
-                ]} />
-                {datePreset === 'day' && <input className={field} aria-label="指定日期" type="date" value={dateRange.from ?? ''}
-                  onChange={(e) => e.target.value ? setDate('day', e.target.value) : clearDate()} />}
-                <label><input type="checkbox" className="mr-1 accent-teal-600" checked={starredOnly} onChange={() => setStarredOnly(!starredOnly)} />重点</label>
-                <label><input type="checkbox" className="mr-1 accent-teal-600" checked={masteredOnly} onChange={() => {setMasteredOnly(!masteredOnly); setStatus(null)}} />熟记</label>
+                <DateFilter value={dateRange} onChange={setDateRange} />
+                <label className="filter-check">
+                  <input type="checkbox" checked={starredOnly} onChange={() => setStarredOnly(!starredOnly)} />
+                  <Check size={12} strokeWidth={3} />重点
+                </label>
+                <label className="filter-check">
+                  <input type="checkbox" checked={masteredOnly} onChange={() => { setMasteredOnly(!masteredOnly); setStatus(null) }} />
+                  <Check size={12} strokeWidth={3} />熟记
+                </label>
               </div>
             </div>
           </div>
@@ -190,7 +156,7 @@ export function LibraryPage({
             {type !== 'all' && <span>{type === 'word' ? '单词' : '句子'}</span>}
             {status && <span>{{ new: '未学', today: '今日新学', due: '待复习', learned: '已学' }[status]}</span>}
             {starredOnly && <span>重点</span>}{masteredOnly && <span>熟记</span>}
-            {datePreset && <span>{dateRange.from} 至 {dateRange.to}</span>}
+            {dateRange && <span>{createdFrom === createdTo ? createdFrom : `${createdFrom} 至 ${createdTo}`}</span>}
             <button onClick={resetFilters} className="ml-auto text-zinc-500">清除筛选</button>
           </div>}
         </div>
