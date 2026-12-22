@@ -1,4 +1,4 @@
-import { ipcMain, app, shell } from 'electron'
+import { ipcMain, app, net, shell } from 'electron'
 import { CH } from '@shared/channels'
 import type {
   AppSettings,
@@ -34,6 +34,7 @@ import { getStorageInfo } from './storage'
 import { desktopVoices, stopSpeechWorker, synthesize } from './speech'
 import { previewSpeech } from './speech-service'
 import { closeEdgeSpeech } from './edge-speech'
+import { SpeechCache } from './speech-cache'
 
 // 进行中的追问流（chatId → 状态），用于推送增量与取消
 const chatStreams = new Map<
@@ -58,10 +59,17 @@ import {
 } from './lookup'
 
 export function registerIpc(): void {
+  const dataDir = app.getPath('userData')
+  const storageChanged = () => broadcast(CH.STORAGE_CHANGED)
+  const disk = new SpeechCache(dataDir, getSettings().speechCacheMB, storageChanged)
   ipcMain.handle(CH.SPEECH_VOICES, () => desktopVoices())
   ipcMain.handle(CH.SPEECH_PREVIEW, (_e, draft) => previewSpeech(draft))
-  ipcMain.handle(CH.SPEECH_AUDIO, (_e, text: string, localOnly?: boolean) => synthesize(text, getSpeechSettings(), localOnly))
-  app.once('will-quit', stopSpeechWorker)
+  ipcMain.handle(CH.SPEECH_AUDIO, (_e, text: string, localOnly?: boolean) =>
+    synthesize(text, { ...getSpeechSettings(), disk, offline: !net.isOnline() }, localOnly))
+  ipcMain.handle(CH.SPEECH_CACHE_CLEAR, () => {
+    if (!disk.clear()) throw new Error('无法删除 edge-speech.db，请检查文件是否被占用或数据目录是否可写。')
+  })
+  app.once('will-quit', () => { stopSpeechWorker(); disk.close() })
   // ---- AI 查询 ----
   ipcMain.handle(CH.AI_START, (_e, lookupId: string, force?: boolean) => runAi(lookupId, force))
   ipcMain.handle(CH.AI_FOLLOWUP, (_e, lookupId: string, question: string) =>
@@ -222,6 +230,7 @@ export function registerIpc(): void {
       }
     }
     const next = setSettings(patch)
+    if (patch.speechCacheMB !== undefined) disk.resize(next.speechCacheMB)
     if (patch.speechSource !== undefined || patch.edgeVoice !== undefined) closeEdgeSpeech()
     if (patch.hotkeys) rebuildTrayMenu()
     broadcast(CH.SETTINGS_CHANGED, next)
@@ -231,9 +240,10 @@ export function registerIpc(): void {
     testProvider(provider, useVision)
   )
   ipcMain.handle(CH.PROVIDER_MODELS, (_e, connection: ProviderConnection) => listProviderModels(connection))
-  ipcMain.handle(CH.STORAGE_INFO, () => getStorageInfo())
+  ipcMain.handle(CH.STORAGE_INFO, () => getStorageInfo(dataDir, disk))
   ipcMain.handle(CH.STORAGE_BACKUP, async () => {
     const file = await backupDb()
+    storageChanged()
     shell.showItemInFolder(file)
     return file
   })

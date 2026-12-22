@@ -2,7 +2,7 @@ import Store from 'electron-store'
 import { app } from 'electron'
 import type { AppSettings } from '@shared/types'
 import { thinkingMode } from '@shared/thinking'
-import { edgeVoice, EDGE_VOICES } from '@shared/speech'
+import { DEFAULT_SPEECH_LIMIT, edgeVoice, EDGE_VOICES, speechLimit } from '@shared/speech'
 import { publicSpeechService, takeSpeechPreview, validSpeechService, type SavedSpeechService } from './speech-service'
 
 type StoredSettings = Omit<AppSettings, 'speechService'> & {
@@ -20,6 +20,7 @@ const DEFAULTS: StoredSettings = {
   speechService: null,
   speechSource: 'local',
   edgeVoice: EDGE_VOICES[0].value,
+  speechCacheMB: DEFAULT_SPEECH_LIMIT,
   speakOnLookup: false,
   speakOnReview: false,
   providers: [],
@@ -85,6 +86,7 @@ export function getSettings(): AppSettings {
     speechService: speechService ? publicSpeechService(speechService) : null,
     speechSource: source(useOnlineSpeech ? 'custom' : s.speechSource, speechService),
     edgeVoice: edgeVoice(s.edgeVoice),
+    speechCacheMB: speechLimit(s.speechCacheMB),
     speechVoice: speechProviderId ? '' : s.speechVoice,
     hotkeys: { ...DEFAULTS.hotkeys, ...(s.hotkeys ?? {}) },
     promptCards,
@@ -106,6 +108,7 @@ export function setSettings(patch: Partial<AppSettings>): AppSettings {
   next.speechService = service ? publicSpeechService(service) : null
   next.speechSource = source(next.speechSource, service)
   next.edgeVoice = edgeVoice(next.edgeVoice)
+  next.speechCacheMB = speechLimit(next.speechCacheMB)
   store.store = { ...next, speechService: service }
   if (current.autostart !== next.autostart) applyAutostart(next)
   return next

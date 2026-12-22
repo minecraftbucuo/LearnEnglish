@@ -157,6 +157,7 @@ export interface AppSettings {
   speechService: SpeechService | null
   speechSource: 'local' | 'edge' | 'custom'
   edgeVoice: EdgeVoice
+  speechCacheMB: number
   speakOnLookup: boolean
   speakOnReview: boolean
   providers: ProviderConfig[]
@@ -231,4 +232,14 @@ export interface StorageInfo {
   dbBytes: number
   dbWalBytes: number
   configBytes: number
+  autoBackupBytes: number
+  autoBackupCount: number
+  manualBackupBytes: number
+  manualBackupCount: number
+  speechBytes: number
+  speechCount: number
+  speechError: boolean
+  otherBytes: number
+  totalBytes: number
+  incomplete: boolean
 }

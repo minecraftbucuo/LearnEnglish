@@ -147,6 +147,8 @@ export interface Api {
   providerTest(p: ProviderConfig, useVision?: boolean): Promise<ProviderTestResult>
   providerModels(connection: ProviderConnection): Promise<ModelListResult>
   storageInfo(): Promise<StorageInfo>
+  onStorageChanged(cb: () => void): Unsubscribe
+  clearSpeechCache(): Promise<void>
   backupDb(): Promise<string>
   speechVoices(): Promise<string[]>
   previewSpeech(draft: SpeechDraft): Promise<SpeechPreview>

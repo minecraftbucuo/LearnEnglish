@@ -56,5 +56,10 @@ export async function requestEdgeSpeech(input: string, voice: EdgeVoice): Promis
 }
 
 export function isEdgeAudio(audio: Uint8Array): boolean {
-  return audio.length >= 144 && audio[0] === 0xff && (audio[1] & 0xe0) === 0xe0
+  // 所选 MPEG-2 Layer III 格式为 24 kHz、48 kbps，每帧 144 字节。截断的音频不能永久复用。
+  if (!audio.length || audio.length % 144) return false
+  for (let i = 0; i < audio.length; i += 144) {
+    if (audio[i] !== 0xff || (audio[i + 1] & 0xfe) !== 0xf2 || (audio[i + 2] & 0xfe) !== 0x64) return false
+  }
+  return true
 }

@@ -49,6 +49,8 @@ export const CH = {
   PROVIDER_TEST: 'provider:test',
   PROVIDER_MODELS: 'provider:models',
   STORAGE_INFO: 'storage:info',
+  STORAGE_CHANGED: 'storage:changed',
+  SPEECH_CACHE_CLEAR: 'speech:clearCache',
   STORAGE_BACKUP: 'storage:backup',
   UPDATE_STATUS: 'update:status',
   UPDATE_ACTION: 'update:action',

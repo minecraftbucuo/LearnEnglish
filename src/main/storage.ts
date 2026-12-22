@@ -1,27 +1,43 @@
-// 本机数据占用统计（数据库 / 配置）
-import { statSync } from 'node:fs'
-import path from 'node:path'
-import { app } from 'electron'
+import { lstat, readdir } from 'node:fs/promises'
+import { join } from 'node:path'
 import type { StorageInfo } from '@shared/types'
+import { CACHE_FILE, type SpeechCache } from './speech-cache'
 
-function fileOrZero(p: string): number {
-  try {
-    return statSync(p).size
-  } catch {
-    return 0
+/** 仅按数据目录内普通文件的长度统计，不跟随链接去扫描其他目录。 */
+export async function getStorageInfo(dataDir: string, disk: SpeechCache): Promise<StorageInfo> {
+  const result: StorageInfo = {
+    dataDir, dbBytes: 0, dbWalBytes: 0, configBytes: 0,
+    autoBackupBytes: 0, autoBackupCount: 0, manualBackupBytes: 0, manualBackupCount: 0,
+    speechBytes: 0, ...disk.stats(), otherBytes: 0, totalBytes: 0, incomplete: false
   }
-}
+  async function scan(dir: string): Promise<void> {
+    const entries = await readdir(dir, { withFileTypes: true })
+    for (const entry of entries) {
+      const path = join(dir, entry.name)
+      try {
+        if (entry.isSymbolicLink()) continue
+        if (entry.isDirectory()) { await scan(path); continue }
+        if (!entry.isFile()) continue
+        const { size } = await lstat(path)
+        const name = entry.name
+        result.totalBytes += size
+        if (dir === dataDir && name === CACHE_FILE) result.speechBytes += size
+        else if (dir === dataDir && name === 'learn-english.db') result.dbBytes += size
+        else if (dir === dataDir && ['learn-english.db-shm', 'learn-english.db-wal'].includes(name)) result.dbWalBytes += size
+        else if (dir === dataDir && ['config.json', 'ui-prefs.json'].includes(name)) result.configBytes += size
+        else if (dir === join(dataDir, 'backups') && /^daily-.*\.db$/.test(name)) {
+          result.autoBackupBytes += size
+          result.autoBackupCount++
+        } else if (dir === join(dataDir, 'backups') && /^manual-.*\.db$/.test(name)) {
+          result.manualBackupBytes += size
+          result.manualBackupCount++
+        } else result.otherBytes += size
+      } catch (err) {
+        if ((err as NodeJS.ErrnoException).code !== 'ENOENT') result.incomplete = true
+      }
+    }
+  }
 
-export function getStorageInfo(): StorageInfo {
-  const userData = app.getPath('userData')
-  return {
-    dataDir: userData,
-    dbBytes: fileOrZero(path.join(userData, 'learn-english.db')),
-    dbWalBytes:
-      fileOrZero(path.join(userData, 'learn-english.db-wal')) +
-      fileOrZero(path.join(userData, 'learn-english.db-shm')),
-    configBytes:
-      fileOrZero(path.join(userData, 'config.json')) +
-      fileOrZero(path.join(userData, 'ui-prefs.json'))
-  }
+  await scan(dataDir)
+  return result
 }

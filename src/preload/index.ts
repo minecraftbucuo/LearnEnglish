@@ -64,6 +64,8 @@ const api: Api = {
   providerTest: (p, useVision = false) => ipcRenderer.invoke(CH.PROVIDER_TEST, p, useVision),
   providerModels: (connection) => ipcRenderer.invoke(CH.PROVIDER_MODELS, connection),
   storageInfo: () => ipcRenderer.invoke(CH.STORAGE_INFO),
+  onStorageChanged: (cb) => subscribe(CH.STORAGE_CHANGED, cb),
+  clearSpeechCache: () => ipcRenderer.invoke(CH.SPEECH_CACHE_CLEAR),
   backupDb: () => ipcRenderer.invoke(CH.STORAGE_BACKUP),
   speechVoices: () => ipcRenderer.invoke(CH.SPEECH_VOICES),
   previewSpeech: (draft) => ipcRenderer.invoke(CH.SPEECH_PREVIEW, draft),

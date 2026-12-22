@@ -8,16 +8,15 @@ import type {
   ProviderTestResult,
   SpeechDraft,
   SpeechService,
-  StorageInfo,
   ThinkingMode
 } from '@shared/types'
 import { thinkingMode, thinkingPlan } from '@shared/thinking'
 import { EDGE_VOICES } from '@shared/speech'
 import { DEFAULT_PROMPT_CARDS, PROMPT_KIND_LABELS } from '@shared/prompt-cards'
-import { fmtBytes } from '../../utils'
+import { StorageSettings } from '../StorageSettings'
 import { chooseTheme, useTheme } from '../../motion'
 import { Updates, useUpdates } from '../Updates'
-import { Check, Cloud, FolderOpen, HardDrive, Moon, RefreshCw, Settings2, Sun, Trash2, Volume2 } from 'lucide-react'
+import { Check, Cloud, HardDrive, Moon, RefreshCw, Settings2, Sun, Trash2, Volume2 } from 'lucide-react'
 import { Choice, ModelField } from '../../components/Choice'
 import { playSpeechPreview, speak, stopSpeech } from '../../speech'
 
@@ -90,12 +89,9 @@ export function SettingsPage(): React.JSX.Element {
   const theme = useTheme()
   const [settings, setSettings] = useState<AppSettings | null>(null)
   const [saved, setSaved] = useState(false)
-  const [storage, setStorage] = useState<StorageInfo | null>(null)
-  const [backingUp, setBackingUp] = useState(false)
 
   useEffect(() => {
     void window.api.settingsGet().then(setSettings)
-    void window.api.storageInfo().then(setStorage)
   }, [])
 
   if (!settings)
@@ -166,52 +162,8 @@ export function SettingsPage(): React.JSX.Element {
           </div>
         </Section>
 
-        {/* 数据与存储 */}
-        <Section title="数据与存储" desc="全部数据仅保存在本机：SQLite 数据库 + 配置文件。">
-          <div className="space-y-1.5 text-sm text-zinc-300">
-            <StorageRow
-              label="数据库"
-              detail="词条 / 复习进度 / 追问记录"
-              value={fmtBytes((storage?.dbBytes ?? 0) + (storage?.dbWalBytes ?? 0))}
-            />
-            <StorageRow
-              label="配置文件"
-              detail="AI 配置 / 快捷键 / 主题"
-              value={fmtBytes(storage?.configBytes ?? 0)}
-            />
-            <div className="mt-2 flex items-center justify-between border-t border-zinc-800 pt-2.5">
-              <span className="text-xs text-zinc-500">合计</span>
-              <span className="text-sm font-semibold text-zinc-100">
-                {fmtBytes(
-                  (storage?.dbBytes ?? 0) +
-                    (storage?.dbWalBytes ?? 0) +
-                    (storage?.configBytes ?? 0)
-                )}
-              </span>
-            </div>
-          </div>
-          <button
-            onClick={() => void window.api.openDataDir()}
-            className="mt-3 rounded-lg border border-zinc-700 px-3 py-1.5 text-xs text-zinc-300 transition hover:border-teal-500 hover:text-teal-300"
-          >
-            <FolderOpen size={15} className="mr-1 inline"/> 打开数据文件夹
-          </button>
-          <button
-            disabled={backingUp}
-            className="ml-2 mt-3 rounded-lg bg-teal-700 px-3 py-1.5 text-xs text-white hover:bg-teal-600 disabled:opacity-50"
-            onClick={async () => {
-              setBackingUp(true)
-              try {
-                await window.api.backupDb()
-              } catch (err) {
-                await window.api.alert('备份失败', String(err))
-              } finally {
-                setBackingUp(false)
-              }
-            }}
-          >
-            {backingUp ? '备份中…' : '备份词库'}
-          </button>
+        <Section title="数据与存储">
+          <StorageSettings limit={settings.speechCacheMB} saveLimit={(speechCacheMB) => save({ speechCacheMB })} />
         </Section>
 
         {/* 外观 */}
@@ -308,7 +260,9 @@ function VoiceSettings({ settings: s, save }: {
   async function selectSource(speechSource: AppSettings['speechSource']): Promise<void> {
     if (speechSource === 'edge' && !await window.api.confirm({
       message: '启用 Edge 在线朗读？',
-      detail: '未缓存的朗读文本会发送至微软，包括已开启的自动朗读。网络不可用时尝试系统语音。',
+      detail: '未缓存的朗读文本会发送至微软，包括已开启的自动朗读。' +
+        (s.speechCacheMB ? `音频会保存在本机，最多 ${s.speechCacheMB} MB。` : '磁盘缓存已关闭。') +
+        '网络不可用时尝试系统语音。',
       okLabel: '启用'
     })) return
     setWarning(false)
@@ -359,7 +313,8 @@ function VoiceSettings({ settings: s, save }: {
         </button>
       </div>
       {custom && <p className="text-xs text-zinc-400">朗读文本将发送至所选语音服务，可能产生费用。</p>}
-      {edge && <p className="text-xs text-zinc-400">未缓存的朗读文本会发送至微软。Edge TTS 为非官方接入。</p>}
+      {edge && <p className="text-xs leading-5 text-zinc-400">未缓存的朗读文本会发送至微软（非官方接入）。
+        {s.speechCacheMB ? `本机缓存上限 ${s.speechCacheMB} MB。` : '磁盘缓存已关闭。'}</p>}
       {warning && <p className="text-xs text-amber-500">在线语音不可用，已尝试系统语音。</p>}
       {editing && <SpeechSetup service={service} rate={s.speechRate} onCancel={() => setEditing(false)}
         onSave={(speechService) => save({ speechService, speechSource: speechService ? 'custom' : edge ? 'edge' : 'local' })} />}
@@ -997,26 +952,6 @@ function PromptCardsSection({
         </button>
       </div>
     </Section>
-  )
-}
-
-function StorageRow({
-  label,
-  detail,
-  value
-}: {
-  label: string
-  detail: string
-  value: string
-}): React.JSX.Element {
-  return (
-    <div className="flex items-center justify-between">
-      <div>
-        <div className="text-sm text-zinc-200">{label}</div>
-        <div className="text-[11px] text-zinc-500">{detail}</div>
-      </div>
-      <div className="text-sm tabular-nums text-zinc-400">{value}</div>
-    </div>
   )
 }
 

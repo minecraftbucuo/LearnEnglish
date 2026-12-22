@@ -3,6 +3,7 @@ import { createInterface } from 'node:readline'
 import type { SpeechResult } from '@shared/types'
 import type { EdgeVoice } from '@shared/speech'
 import { closeEdgeSpeech, requestEdgeSpeech } from './edge-speech'
+import { audioKey, type SpeechCache } from './speech-cache'
 import { requestSpeech, type SavedSpeechService } from './speech-service'
 
 // Windows 桌面英文音色不一定能被 Chromium 枚举到。复用一个隐藏的合成器，
@@ -80,19 +81,29 @@ export async function synthesize(text: string, settings: {
   speechVoice: string
   service?: SavedSpeechService | null
   edgeVoice?: EdgeVoice
+  disk?: SpeechCache
+  offline?: boolean
 }, localOnly = false): Promise<SpeechResult> {
   const input = text.trim().replace(/\*\*/g, '')
+  if (!input || input.length > 2000) return { audio: null }
   const voice = settings.speechVoice
   const service = localOnly ? null : settings.service
   const edge = localOnly ? undefined : settings.edgeVoice
-  const key = JSON.stringify([service?.id, edge, service?.voice ?? (edge ? '' : voice), input])
-  if (cache.has(key)) return cache.get(key)!
+  const disk = edge ? settings.disk : undefined
+  const revision = disk?.generation ?? 0
+  const id = edge ? audioKey(edge, input) : ''
+  const key = edge ? `edge:${revision}:${id}` : JSON.stringify([service?.id, service?.voice ?? voice, input])
+  // 磁盘命中会刷新最近使用时间，避免两层缓存各自淘汰导致清理后仍读到旧数据。
+  const cached = disk?.get(id)
+  if (cached) return { audio: cached, mime: 'audio/mpeg' }
+  if (!disk && cache.has(key)) return cache.get(key)!
   if (pending.has(key)) return pending.get(key)!
-  if (!input || input.length > 2000) return { audio: null }
   const generate = async (): Promise<SpeechResult> => {
     if (edge || service) {
       try {
+        if (edge && settings.offline) throw new Error('已离线')
         const audio = edge ? await requestEdgeSpeech(input, edge) : await requestSpeech(service!, input)
+        disk?.put(id, audio, revision)
         return { audio, mime: 'audio/mpeg' }
       } catch {
         const local = await synthesize(input, settings, true)
@@ -107,7 +118,7 @@ export async function synthesize(text: string, settings: {
   pending.set(key, task)
   try {
     const result = await task
-    if (result.audio && !result.fallback) {
+    if (!disk && result.audio && !result.fallback) {
       bytes += result.audio.length
       cache.set(key, result)
       while (bytes > 16 * 1024 * 1024) {
