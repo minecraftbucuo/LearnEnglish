@@ -89,31 +89,35 @@ export async function* streamChat(opts: StreamOptions): AsyncGenerator<string> {
   const reader = res.body.getReader()
   const decoder = new TextDecoder()
   let buf = ''
+  let finished = false
   while (true) {
     const { done, value } = await reader.read()
-    if (done) break
-    buf += decoder.decode(value, { stream: true })
+    // 兼容末条事件没有换行、只返回 finish_reason 的服务，但拒绝无结束标志的残缺回复。
+    buf += done ? decoder.decode() + '\n' : decoder.decode(value, { stream: true })
     let nl: number
     while ((nl = buf.indexOf('\n')) >= 0) {
       const line = buf.slice(0, nl).trim()
       buf = buf.slice(nl + 1)
       if (!line.startsWith('data:')) continue
       const payload = line.slice(5).trim()
-      if (payload === '[DONE]') return
-      if (!payload) continue
-      try {
-        const j = JSON.parse(payload)
-        if (j.error) throw new Error(j.error.message ?? 'API 流式返回错误')
-        const delta: string | undefined = j.choices?.[0]?.delta?.content
-        if (delta) yield delta
-      } catch (err) {
-        if (err instanceof Error && err.message !== 'Unexpected end of JSON input') {
-          // JSON 解析失败可能是分块截断，忽略；明确的 API 错误向上抛
-          if (!/JSON/.test(err.message)) throw err
-        }
+      if (payload === '[DONE]') {
+        await reader.cancel().catch(() => {})
+        return
       }
+      if (!payload) continue
+      const j = JSON.parse(payload)
+      if (j.error) throw new Error(j.error.message ?? 'API 流式返回错误')
+      const choice = j.choices?.[0]
+      if (choice?.finish_reason === 'length' || choice?.finish_reason === 'content_filter') {
+        throw new Error('模型未完成回答，原讲解已保留。')
+      }
+      if (choice?.finish_reason === 'stop') finished = true
+      const delta = choice?.delta?.content
+      if (typeof delta === 'string' && delta) yield delta
     }
+    if (done) break
   }
+  if (!finished) throw new Error('回答意外中断，原讲解已保留，请重试。')
 }
 
 /** 非流式单轮问答（生词本追问等短交互用） */
