@@ -11,7 +11,8 @@ import type {
 import { DEFAULT_PROMPT_CARDS, PROMPT_KIND_LABELS } from '@shared/prompt-cards'
 import { fmtBytes } from '../../utils'
 import { Updates, useUpdates } from '../Updates'
-import { FolderOpen, Moon, Sun, Volume2 } from 'lucide-react'
+import { Cloud, FolderOpen, HardDrive, Moon, Sun, Volume2 } from 'lucide-react'
+import { Choice, EditableChoice } from '../../components/Choice'
 import { speak } from '../../speech'
 
 const PRESETS: {
@@ -84,7 +85,7 @@ export function SettingsPage(): React.JSX.Element {
   }
 
   return (
-    <div className="h-full overflow-y-auto px-8 py-7">
+    <div className="settings h-full overflow-y-auto px-8 py-7">
       <div className="mx-auto max-w-4xl">
         <div className="mb-2 flex items-center gap-3">
           <h1 className="text-xl font-semibold text-zinc-100">设置</h1>
@@ -287,36 +288,39 @@ function VoiceSettings({ settings: s, save }: {
   return (
     <div className="space-y-3 text-sm">
       <div className="flex flex-wrap gap-2">
-        <select aria-label="发音来源" className={field} value={online ? s.speechProviderId : ''}
-          onChange={(e) => { setWarning(false); void save({ speechProviderId: e.target.value, speechVoice: '' }) }}>
-          <option value="">系统离线语音</option>
-          {s.providers.map((p) => <option key={p.id} value={p.id}>在线 · {p.name}</option>)}
-        </select>
+        <Choice label="发音来源" className="w-48" value={online ? s.speechProviderId : ''}
+          onChange={(id) => { setWarning(false); void save({ speechProviderId: id, speechVoice: '' }) }}
+          options={[
+            { value: '', label: '系统离线语音', icon: HardDrive },
+            ...s.providers.map((p) => ({ value: p.id, label: '在线 · ' + p.name, icon: Cloud }))
+          ]} />
         {online ? <>
           <input aria-label="语音模型" className={field + ' w-32'} defaultValue={s.speechModel}
             onBlur={(e) => void save({ speechModel: e.target.value.trim() || 'tts-1' })} />
-          <input aria-label="在线音色" className={field + ' w-28'} list="tts-voices" defaultValue={s.speechVoice || 'nova'}
-            onBlur={(e) => void save({ speechVoice: e.target.value.trim() })} />
-          <datalist id="tts-voices">{['nova', 'alloy', 'echo', 'shimmer', 'onyx', 'fable'].map((v) => <option key={v}>{v}</option>)}</datalist>
-        </> : <select className={field} aria-label="英文音色" value={s.speechVoice}
-          onChange={(e) => void save({ speechVoice: e.target.value })}>
-          <option value="">{local.length ? '自动 · ' + local[0] : '未找到英文语音'}</option>
-          {local.map((name) => <option key={name}>{name}</option>)}
-        </select>}
+          <EditableChoice key={s.speechProviderId} label="在线音色" value={s.speechVoice || 'nova'}
+            items={['nova', 'alloy', 'echo', 'shimmer', 'onyx', 'fable']}
+            onChange={(voice) => void save({ speechVoice: voice })} />
+        </> : <Choice label="英文音色" className="w-72" value={local.includes(s.speechVoice) ? s.speechVoice : ''}
+          onChange={(voice) => void save({ speechVoice: voice })}
+          options={[
+            { value: '', label: local.length ? '自动 · ' + local[0] : '未找到英文语音' },
+            ...local.map((name) => ({ value: name, label: name }))
+          ]} />}
         <button onClick={() => { setWarning(false); speak('Every day is a fresh start.') }}
           className="flex items-center gap-1.5 rounded-md bg-teal-700 px-3 py-1.5 text-white"><Volume2 size={16} />试听</button>
       </div>
       {online && <p className="text-xs text-zinc-400">朗读文本将发送至所选服务的 /audio/speech 接口，可能产生费用。</p>}
       {warning && <p className="text-xs text-amber-500">在线语音不可用，已尝试系统语音。</p>}
       <label className="flex items-center gap-4">语速
-        <input type="range" min="0.75" max="1.5" step="0.05" className="w-44 accent-teal-600" value={s.speechRate}
+        <input type="range" min="0.75" max="1.5" step="0.05" className="speed-slider w-44" value={s.speechRate}
+          style={{ '--played': ((s.speechRate - 0.75) / 0.75) * 100 + '%' } as React.CSSProperties}
           onChange={(e) => void save({ speechRate: Number(e.target.value) })} />
         <span className="tabular-nums">{s.speechRate.toFixed(2)}×</span>
       </label>
       <div className="flex flex-wrap gap-5">
-        <label><input className="mr-2 accent-teal-600" type="checkbox" checked={s.speakOnLookup}
+        <label className="flex items-center gap-2"><input type="checkbox" checked={s.speakOnLookup}
           onChange={(e) => void save({ speakOnLookup: e.target.checked })} />查词时自动朗读</label>
-        <label><input className="mr-2 accent-teal-600" type="checkbox" checked={s.speakOnReview}
+        <label className="flex items-center gap-2"><input type="checkbox" checked={s.speakOnReview}
           onChange={(e) => void save({ speakOnReview: e.target.checked })} />识记时自动朗读</label>
       </div>
     </div>

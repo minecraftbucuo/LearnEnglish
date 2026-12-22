@@ -3,6 +3,7 @@ import { CheckCheck, ChevronLeft, ChevronRight, Pause, Play, RefreshCw, Search, 
 import type { EntriesFilter, Entry, EntryChat, EntryType, ReviewWordStatus } from '@shared/types'
 import { fmtDateTime, isZhText, speak } from '../../utils'
 import { EmText } from '../../components/EmText'
+import { Choice } from '../../components/Choice'
 import { Md } from '../../components/Md'
 
 type TypeFilter = EntryType | 'all'
@@ -90,7 +91,7 @@ export function LibraryPage({
   }
 
   const [filtersOpen, setFiltersOpen] = useState(false)
-  const [sort, setSort] = useState<EntriesFilter['sort']>('recent')
+  const [sort, setSort] = useState<NonNullable<EntriesFilter['sort']>>('recent')
   const [hasMore, setHasMore] = useState(false)
   const [page, setPage] = useState(0)
   const pageSize = 60
@@ -142,12 +143,11 @@ export function LibraryPage({
         <div className="border-b border-zinc-800 p-4">
           <div className="mb-3 flex items-center justify-between gap-2">
             <h1 className="shrink-0 text-lg font-semibold">生词本</h1>
-            <select aria-label="排序" className="min-w-0 bg-zinc-950 text-xs text-zinc-400" value={sort}
-              onChange={(e) => setSort(e.target.value as EntriesFilter['sort'])}>
-              <option value="recent">最近查询</option><option value="created">添加时间</option>
-              <option value="count">查询次数</option><option value="lapses">遗忘次数</option>
-              <option value="due">复习时间</option>
-            </select>
+            <Choice compact className="choice-quiet" label="排序" value={sort} onChange={setSort} options={[
+              { value: 'recent', label: '最近查询' }, { value: 'created', label: '添加时间' },
+              { value: 'count', label: '查询次数' }, { value: 'lapses', label: '遗忘次数' },
+              { value: 'due', label: '复习时间' }
+            ]} />
           </div>
           <div className="flex items-center gap-2">
             <label className="flex min-w-0 flex-1 items-center gap-2 rounded-md border border-zinc-700 bg-zinc-900 px-2.5 py-2 focus-within:border-teal-500">
@@ -161,24 +161,23 @@ export function LibraryPage({
           </div>
           {filtersOpen && (
             <div className="mt-3 flex flex-wrap items-center gap-2 text-xs text-zinc-300">
-              <select className={field} aria-label="类型" value={type} onChange={(e) => setType(e.target.value as TypeFilter)}>
-                <option value="all">全部类型</option><option value="word">单词</option><option value="sentence">句子</option>
-              </select>
-              <select className={field} aria-label="学习状态" value={status ?? ''} onChange={(e) => {
-                setStatus(e.target.value as ReviewWordStatus || null)
+              <Choice compact label="类型" value={type} onChange={setType} options={[
+                { value: 'all', label: '全部类型' }, { value: 'word', label: '单词' }, { value: 'sentence', label: '句子' }
+              ]} />
+              <Choice<ReviewWordStatus | ''> compact label="学习状态" value={status ?? ''} onChange={(next) => {
+                setStatus(next || null)
                 setMasteredOnly(false)
-              }}>
-                <option value="">全部状态</option><option value="new">未学</option><option value="due">待复习</option>
-                <option value="today">今日新学</option><option value="learned">已学</option>
-              </select>
-              <select className={field} aria-label="添加日期" value={datePreset ?? ''} onChange={(e) => {
-                const value = e.target.value as typeof datePreset
+              }} options={[
+                { value: '', label: '全部状态' }, { value: 'new', label: '未学' }, { value: 'due', label: '待复习' },
+                { value: 'today', label: '今日新学' }, { value: 'learned', label: '已学' }
+              ]} />
+              <Choice<NonNullable<typeof datePreset> | ''> compact label="添加日期" value={datePreset ?? ''} onChange={(value) => {
                 if (!value) clearDate()
                 else setDate(value, value === 'day' ? dayStr(new Date()) : undefined)
-              }}>
-                <option value="">全部时间</option><option value="today">今天</option><option value="7d">近 7 天</option>
-                <option value="30d">近 30 天</option><option value="day">指定日期</option>
-              </select>
+              }} options={[
+                { value: '', label: '全部时间' }, { value: 'today', label: '今天' }, { value: '7d', label: '近 7 天' },
+                { value: '30d', label: '近 30 天' }, { value: 'day', label: '指定日期' }
+              ]} />
               {datePreset === 'day' && <input className={field} aria-label="指定日期" type="date" value={dateRange.from ?? ''}
                 onChange={(e) => e.target.value ? setDate('day', e.target.value) : clearDate()} />}
               <label><input type="checkbox" className="mr-1 accent-teal-600" checked={starredOnly} onChange={() => setStarredOnly(!starredOnly)} />重点</label>
