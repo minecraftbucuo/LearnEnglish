@@ -10,6 +10,7 @@ import type {
 } from '@shared/types'
 import { DEFAULT_PROMPT_CARDS, PROMPT_KIND_LABELS } from '@shared/prompt-cards'
 import { fmtBytes } from '../../utils'
+import { chooseTheme, useTheme } from '../../motion'
 import { Updates, useUpdates } from '../Updates'
 import { Check, Cloud, FolderOpen, HardDrive, Moon, RefreshCw, Sun, Volume2 } from 'lucide-react'
 import { Choice, EditableChoice, ModelField } from '../../components/Choice'
@@ -59,6 +60,7 @@ const PROMPT_KINDS = Object.keys(PROMPT_KIND_LABELS) as PromptKindKey[]
 
 export function SettingsPage(): React.JSX.Element {
   const updates = useUpdates()
+  const theme = useTheme()
   const [settings, setSettings] = useState<AppSettings | null>(null)
   const [saved, setSaved] = useState(false)
   const [storage, setStorage] = useState<StorageInfo | null>(null)
@@ -188,7 +190,7 @@ export function SettingsPage(): React.JSX.Element {
 
         {/* 外观 */}
         <Section title="外观">
-          <div className="flex gap-2">
+          <div className="theme-tabs" data-theme={theme}>
             {(
               [
                 ['dark', '深色'],
@@ -197,14 +199,11 @@ export function SettingsPage(): React.JSX.Element {
             ).map(([value, label]) => (
               <button
                 key={value}
-                onClick={() => void save({ theme: value })}
-                className={`rounded-lg border px-4 py-1.5 text-sm transition ${
-                  settings.theme === value
-                    ? 'border-teal-500 bg-teal-500/15 text-teal-300'
-                    : 'border-zinc-800 bg-zinc-900 text-zinc-400 hover:border-zinc-700 hover:text-zinc-200'
-                }`}
+                aria-pressed={theme === value}
+                onClick={(e) => void chooseTheme(e, value)}
+                className="relative flex items-center justify-center gap-2 rounded-md text-sm text-zinc-400 hover:text-zinc-100 aria-pressed:font-semibold aria-pressed:text-teal-300"
               >
-                {value === 'dark' ? <Moon size={15} className="mr-2 inline"/> : <Sun size={15} className="mr-2 inline"/>}{label}
+                {value === 'dark' ? <Moon size={15} /> : <Sun size={15} />}{label}
               </button>
             ))}
           </div>

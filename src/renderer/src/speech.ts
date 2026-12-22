@@ -8,7 +8,14 @@ let generation = 0
 
 export function initSpeech(): void {
   void window.api.settingsGet().then((s) => { prefs ??= s })
-  window.api.onSettingsChanged((s) => { prefs = s; stopSpeech() })
+  window.api.onSettingsChanged((s) => {
+    const previous = prefs?.providers.find((p) => p.id === prefs?.speechProviderId)
+    const next = s.providers.find((p) => p.id === s.speechProviderId)
+    if (prefs && (prefs.speechVoice !== s.speechVoice || prefs.speechProviderId !== s.speechProviderId ||
+        prefs.speechModel !== s.speechModel || prefs.speechRate !== s.speechRate ||
+        previous?.baseURL !== next?.baseURL || previous?.apiKey !== next?.apiKey)) stopSpeech()
+    prefs = s
+  })
   void window.api.speechVoices()
   window.speechSynthesis?.getVoices()
   document.addEventListener('visibilitychange', () => { if (document.hidden) stopSpeech() })

@@ -1,5 +1,6 @@
 @import "tailwindcss";
 @import "./controls.css";
+@import "./motion.css";
 
 html {
   color-scheme: dark;
@@ -71,9 +72,10 @@ button:focus-visible, summary:focus-visible, input:is([type='checkbox'], [type='
   height: 32px;
   border-radius: 6px;
   color: var(--color-zinc-400);
-  transition: color .15s, background-color .15s;
+  transition: color .15s, background-color .15s, transform .2s var(--ease-pop);
 }
-.tool:hover:not(:disabled) { color: var(--accent); background: var(--subtle); }
+.tool:hover:not(:disabled) { color: var(--accent); background: var(--subtle); transform: translateY(-1px); }
+.tool:active:not(:disabled) { transform: scale(.89); }
 .tool:disabled { opacity: .4; }
 .tool svg { width: 17px; height: 17px; }
 .tool[aria-pressed='true'] { color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
@@ -223,20 +225,4 @@ body,
   50% {
     opacity: 0;
   }
-}
-
-/* 卡片翻转 */
-.flip-3d {
-  transform-style: preserve-3d;
-  transition: transform 0.35s ease;
-  position: relative;
-}
-.flip-3d.flipped {
-  transform: rotateX(180deg);
-}
-.flip-face {
-  backface-visibility: hidden;
-}
-.flip-face-back {
-  transform: rotateX(180deg);
 }

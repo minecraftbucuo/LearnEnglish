@@ -1,0 +1,90 @@
+.nav-highlight {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  border-radius: inherit;
+  background: color-mix(in srgb, var(--accent) 11%, transparent);
+}
+.nav-highlight::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 11px;
+  bottom: 11px;
+  width: 3px;
+  border-radius: 3px;
+  background: var(--accent);
+}
+.app-nav svg { transition: transform .32s var(--ease-pop); }
+.app-nav button:hover svg { transform: scale(1.12); }
+.app-nav button:last-child:hover svg { transform: rotate(-12deg) scale(1.1); }
+.app-nav button:active svg { transform: scale(.88); }
+
+.theme-toggle { position: relative; }
+.theme-toggle svg {
+  position: absolute;
+  transition: transform .48s var(--ease-pop), opacity .18s;
+}
+.theme-sun { color: #f6bc5f; }
+.theme-moon { color: #386ca7; }
+:root:not(.light) .theme-moon, .light .theme-sun { transform: rotate(-110deg) scale(.25); opacity: 0; }
+.theme-tabs {
+  display: inline-grid;
+  grid-template-columns: repeat(2, 88px);
+  position: relative;
+  padding: 4px;
+  height: 42px;
+  border-radius: 8px;
+  background: var(--color-zinc-800);
+}
+.theme-tabs::before {
+  content: '';
+  position: absolute;
+  inset: 4px auto 4px 4px;
+  width: 88px;
+  background: var(--color-zinc-900);
+  box-shadow: 0 1px 4px #0002;
+  border-radius: 6px;
+  transition: transform .36s var(--ease-pop);
+}
+.theme-tabs[data-theme=light]::before { transform: translateX(100%); }
+
+/* 只在切页时拆出内容和高亮，主题切换保持单张完整快照。 */
+:root:active-view-transition-type(navigate) main { view-transition-name: page; }
+:root:active-view-transition-type(navigate) .nav-highlight { view-transition-name: selected-tab; }
+:root:active-view-transition-type(back) {
+  --page-from: -42px;
+  --page-edge: inset(0 0 100% 0);
+}
+::view-transition { pointer-events: none; }
+::view-transition-group(root) { animation-duration: .16s; }
+::view-transition-group(selected-tab) {
+  animation-duration: .37s;
+  animation-timing-function: cubic-bezier(.22, .9, .24, 1.05);
+}
+::view-transition-group(page) { overflow: clip; }
+::view-transition-old(page) { animation: page-out .32s var(--ease-out) both; }
+::view-transition-new(page) { animation: page-in .38s cubic-bezier(.24, .75, .25, 1) both; }
+@keyframes page-out {
+  to { opacity: .3; transform: translateY(calc(-.8 * var(--page-from, 42px))) scale(.98); }
+}
+@keyframes page-in {
+  from { clip-path: var(--page-edge, inset(100% 0 0 0)); transform: translateY(var(--page-from, 42px)); }
+  to { clip-path: inset(0); transform: translateY(0); }
+}
+
+:root:active-view-transition-type(theme) {
+  /* 避免所有控件再各自淡入一次，尤其在 Windows 软件渲染下。 */
+  & body :not(.theme-toggle svg) { transition: none; }
+  &::view-transition-old(root), &::view-transition-new(root) {
+    animation: none;
+    mix-blend-mode: normal;
+  }
+  &::view-transition-new(root) {
+    animation: reveal-theme .58s cubic-bezier(.32, .06, .14, 1) both;
+  }
+}
+@keyframes reveal-theme {
+  from { clip-path: circle(0 at var(--reveal-center)); }
+  to { clip-path: circle(var(--reveal-radius) at var(--reveal-center)); }
+}

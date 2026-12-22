@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Dialog } from '@base-ui/react/dialog'
-import { BookOpenCheck, Library, ChartNoAxesColumn, Settings2, Info, type LucideIcon } from 'lucide-react'
+import { BookOpenCheck, Library, ChartNoAxesColumn, Settings2, Info, Moon, Sun, type LucideIcon } from 'lucide-react'
+import { chooseTheme, transition, useTheme } from '../motion'
 import iconUrl from '../assets/icon.png'
 import type { ReviewWordStatus } from '@shared/types'
 import { LibraryPage } from './pages/LibraryPage'
@@ -20,6 +21,8 @@ const TABS: { key: Tab; icon: LucideIcon; label: string }[] = [
 
 export default function App(): React.JSX.Element {
   const [tab, setTab] = useState<Tab>('review')
+  const destination = useRef(tab)
+  const theme = useTheme()
   const [wordId, setWordId] = useState<number>()
   const [refreshKey, setRefreshKey] = useState(0)
   // 从学习页数据卡点进生词本时携带的学习状态筛选
@@ -27,11 +30,25 @@ export default function App(): React.JSX.Element {
   const [aboutOpen, setAboutOpen] = useState(false)
   const updates = useUpdates()
 
+  const navigate = useCallback((next: Tab, filter?: { status?: ReviewWordStatus; id?: number }) => {
+    const previous = destination.current
+    const update = () => {
+      if (destination.current !== next) return
+      if (filter) {
+        setWordId(filter.id)
+        setLibraryStatus(filter.status)
+        setRefreshKey((k) => k + 1)
+      }
+      setTab(next)
+    }
+    if (next === previous) return update()
+    destination.current = next
+    const index = (key: Tab) => TABS.findIndex((item) => item.key === key)
+    transition(['navigate', index(next) > index(previous) ? 'forward' : 'back'], update)
+  }, [])
+
   function openWords(status?: ReviewWordStatus, id?: number): void {
-    setWordId(id)
-    setLibraryStatus(status)
-    setTab('library')
-    setRefreshKey((k) => k + 1)
+    navigate('library', { status, id })
   }
   const [sidebarWidth, setSidebarWidth] = useState<number>(() => {
     const v = Number(localStorage.getItem('le_sidebar_width'))
@@ -42,10 +59,10 @@ export default function App(): React.JSX.Element {
 
   useEffect(() => {
     const off = window.api.onMainNavigate((t) => {
-      if (TABS.some((x) => x.key === t)) setTab(t as Tab)
+      if (TABS.some((x) => x.key === t)) navigate(t as Tab)
     })
     return off
-  }, [])
+  }, [navigate])
 
   // 侧边栏宽度拖拽（带记忆）
   useEffect(() => {
@@ -81,27 +98,31 @@ export default function App(): React.JSX.Element {
           <img src={iconUrl} alt="LearnEnglish" className="h-8 w-8 rounded-lg" />
           <div className="text-sm font-semibold text-zinc-100">LearnEnglish</div>
         </div>
-        <nav className="mt-6 flex flex-1 flex-col gap-1.5 px-3 pb-3">
+        <nav className="app-nav mt-6 flex flex-1 flex-col gap-1.5 px-3 pb-3">
           {TABS.map(({ key, icon: Icon, label }) => (
             <button key={key} aria-current={tab === key ? 'page' : undefined}
               onClick={() => {
                 if (key === 'library') openWords()
-                else setTab(key)
+                else navigate(key)
               }}
-              className={`flex items-center gap-3 rounded-md px-3 py-2.5 text-sm transition ${
-                tab === key ? 'bg-teal-500/10 font-semibold text-teal-300' : 'text-zinc-400 hover:bg-zinc-800/70'
+              className={`relative flex items-center gap-3 rounded-md px-3 py-2.5 text-sm transition ${
+                tab === key ? 'font-semibold text-teal-300' : 'text-zinc-400 hover:bg-zinc-800/70'
               } ${key === 'settings' ? 'mt-auto' : ''}`}>
+              {tab === key && <span className="nav-highlight" aria-hidden />}
               <Icon size={18} />{label}
             </button>
           ))}
         </nav>
-        <button
-          onClick={() => setAboutOpen(true)}
-          title="关于与更新"
-          className="mx-4 mb-3 flex items-center gap-2 border-t border-zinc-800 px-2 pt-3 text-xs text-zinc-500 hover:text-teal-300"
-        >
-          <Info size={14}/> v{__APP_VERSION__} {updates.version && <span className="text-teal-300">有新版本</span>}
-        </button>
+        <footer className="mx-3 mb-3 flex items-center justify-between gap-1 border-t border-zinc-800 pt-3">
+          <button onClick={() => setAboutOpen(true)} title="关于与更新"
+            className="flex min-w-0 items-center gap-2 rounded-md px-2 py-2 text-xs text-zinc-500 hover:bg-zinc-800 hover:text-teal-300">
+            <Info size={14}/>{updates.version ? <span className="text-teal-300">有新版本</span> : 'v' + __APP_VERSION__}
+          </button>
+          <button className="tool theme-toggle" title={theme === 'dark' ? '切换到浅色' : '切换到深色'}
+            onClick={(e) => void chooseTheme(e, theme === 'dark' ? 'light' : 'dark')}>
+            <Sun className="theme-sun"/><Moon className="theme-moon"/>
+          </button>
+        </footer>
       </aside>
 
       {/* 拖拽分隔条 */}
@@ -116,7 +137,7 @@ export default function App(): React.JSX.Element {
       />
 
       {/* 内容区 */}
-      <main className="min-w-0 flex-1 overflow-hidden">
+      <main className="min-w-0 flex-1 overflow-hidden bg-zinc-950">
         {tab === 'library' && <LibraryPage key={refreshKey} initialStatus={libraryStatus} initialId={wordId} />}
         {/* 学习页常驻挂载：切走再切回，进行中的会话不重置 */}
         <div className={`h-full ${tab === 'review' ? '' : 'hidden'}`}>
