@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process'
 import { createInterface } from 'node:readline'
-import type { AppSettings, SpeechResult } from '@shared/types'
+import type { SpeechResult } from '@shared/types'
+import { requestSpeech, type SavedSpeechService } from './speech-service'
 
 // Windows 桌面英文音色不一定能被 Chromium 枚举到。复用一个隐藏的合成器，
 // 固定脚本只通过标准输入读取数据，词条、音色名不拼进命令行。
@@ -72,26 +73,21 @@ const cache = new Map<string, SpeechResult>()
 const pending = new Map<string, Promise<SpeechResult>>()
 let bytes = 0
 
-export async function synthesize(text: string, settings: AppSettings, localOnly = false): Promise<SpeechResult> {
+export async function synthesize(text: string, settings: {
+  speechVoice: string
+  service?: SavedSpeechService | null
+}, localOnly = false): Promise<SpeechResult> {
   const input = text.trim().replace(/\*\*/g, '')
   const voice = settings.speechVoice
-  const provider = localOnly ? undefined : settings.providers.find((p) => p.id === settings.speechProviderId)
-  const key = JSON.stringify([provider?.id, provider?.baseURL, settings.speechModel, voice, input])
+  const service = localOnly ? null : settings.service
+  const key = JSON.stringify([service?.id, service ? service.voice : voice, input])
   if (cache.has(key)) return cache.get(key)!
   if (pending.has(key)) return pending.get(key)!
   if (!input || input.length > 2000) return { audio: null }
   const generate = async (): Promise<SpeechResult> => {
-    if (provider) {
+    if (service) {
       try {
-        const result = await fetch(provider.baseURL.replace(/\/+$/, '') + '/audio/speech', {
-          method: 'POST', signal: AbortSignal.timeout(6000),
-          headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + provider.apiKey },
-          body: JSON.stringify({ model: settings.speechModel, input, voice: voice || 'nova', response_format: 'mp3' })
-        })
-        if (!result.ok || result.headers.get('content-type')?.includes('json')) throw new Error('TTS')
-        const audio = new Uint8Array(await result.arrayBuffer())
-        if (!audio.length) throw new Error('TTS')
-        return { audio, mime: 'audio/mpeg' }
+        return { audio: await requestSpeech(service, input), mime: 'audio/mpeg' }
       } catch {
         const local = await synthesize(input, settings, true)
         return { ...local, fallback: true }

@@ -53,6 +53,7 @@ export const CH = {
   UPDATE_STATUS: 'update:status',
   UPDATE_ACTION: 'update:action',
   SPEECH_VOICES: 'speech:voices',
+  SPEECH_PREVIEW: 'speech:preview',
   SPEECH_AUDIO: 'speech:audio',
   SCREENSHOT_CONFIRM: 'screenshot:confirm',
   SCREENSHOT_CANCEL: 'screenshot:cancel',

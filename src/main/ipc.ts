@@ -28,10 +28,11 @@ import {
   undoAnswer,
   updateEntryText
 } from './db'
-import { getActiveProvider, getSettings, setSettings } from './settings'
+import { getActiveProvider, getSettings, getSpeechSettings, setSettings } from './settings'
 import { listProviderModels, streamChat, testProvider, type ChatMessage } from './ai'
 import { getStorageInfo } from './storage'
 import { desktopVoices, stopSpeechWorker, synthesize } from './speech'
+import { previewSpeech } from './speech-service'
 
 // 进行中的追问流（chatId → 状态），用于推送增量与取消
 const chatStreams = new Map<
@@ -57,7 +58,8 @@ import {
 
 export function registerIpc(): void {
   ipcMain.handle(CH.SPEECH_VOICES, () => desktopVoices())
-  ipcMain.handle(CH.SPEECH_AUDIO, (_e, text: string, localOnly?: boolean) => synthesize(text, getSettings(), localOnly))
+  ipcMain.handle(CH.SPEECH_PREVIEW, (_e, draft) => previewSpeech(draft))
+  ipcMain.handle(CH.SPEECH_AUDIO, (_e, text: string, localOnly?: boolean) => synthesize(text, getSpeechSettings(), localOnly))
   app.once('will-quit', stopSpeechWorker)
   // ---- AI 查询 ----
   ipcMain.handle(CH.AI_START, (_e, lookupId: string, force?: boolean) => runAi(lookupId, force))

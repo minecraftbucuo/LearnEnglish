@@ -6,6 +6,8 @@ import type {
   PromptKindKey,
   ProviderConfig,
   ProviderTestResult,
+  SpeechDraft,
+  SpeechService,
   StorageInfo,
   ThinkingMode
 } from '@shared/types'
@@ -14,9 +16,9 @@ import { DEFAULT_PROMPT_CARDS, PROMPT_KIND_LABELS } from '@shared/prompt-cards'
 import { fmtBytes } from '../../utils'
 import { chooseTheme, useTheme } from '../../motion'
 import { Updates, useUpdates } from '../Updates'
-import { Check, Cloud, FolderOpen, HardDrive, Moon, RefreshCw, Sun, Volume2 } from 'lucide-react'
-import { Choice, EditableChoice, ModelField } from '../../components/Choice'
-import { speak } from '../../speech'
+import { Check, Cloud, FolderOpen, HardDrive, Moon, RefreshCw, Settings2, Sun, Trash2, Volume2 } from 'lucide-react'
+import { Choice, ModelField } from '../../components/Choice'
+import { playSpeechPreview, speak, stopSpeech } from '../../speech'
 
 const PRESETS: {
   name: string
@@ -137,7 +139,7 @@ export function SettingsPage(): React.JSX.Element {
         </Section>
 
         <Section title="英文发音">
-          <VoiceSettings settings={settings} save={save} />
+          <VoiceSettings key={settings.speechService?.id} settings={settings} save={save} />
         </Section>
 
         {/* 快捷键 */}
@@ -297,7 +299,9 @@ function VoiceSettings({ settings: s, save }: {
 }): React.JSX.Element {
   const [local, setLocal] = useState<string[]>([])
   const [warning, setWarning] = useState(false)
-  const online = s.providers.some((p) => p.id === s.speechProviderId)
+  const [editing, setEditing] = useState(false)
+  const service = s.speechService
+  const online = service && s.useOnlineSpeech
   useEffect(() => {
     const onFallback = () => setWarning(true)
     window.addEventListener('speech-fallback', onFallback)
@@ -309,37 +313,42 @@ function VoiceSettings({ settings: s, save }: {
     void getVoices()
     window.speechSynthesis?.addEventListener('voiceschanged', getVoices)
     return () => {
+      stopSpeech()
       window.removeEventListener('speech-fallback', onFallback)
       window.speechSynthesis?.removeEventListener('voiceschanged', getVoices)
     }
   }, [])
-  const field = 'min-w-0 rounded-md border border-zinc-700 bg-zinc-900 px-2 py-1.5 text-sm'
   return (
-    <div className="space-y-3 text-sm">
-      <div className="flex flex-wrap gap-2">
-        <Choice label="发音来源" className="w-48" value={online ? s.speechProviderId : ''}
-          onChange={(id) => { setWarning(false); void save({ speechProviderId: id, speechVoice: '' }) }}
+    <div className="@container space-y-3 text-sm">
+      <div className="flex items-center gap-2">
+        {service ? <Choice label="发音来源" className="w-44 @min-[720px]:w-52" value={online ? 'online' : 'local'}
+          onChange={(id) => { setWarning(false); void save({ useOnlineSpeech: id === 'online' }) }}
           options={[
-            { value: '', label: '系统离线语音', icon: HardDrive },
-            ...s.providers.map((p) => ({ value: p.id, label: '在线 · ' + p.name, icon: Cloud }))
-          ]} />
-        {online ? <>
-          <input aria-label="语音模型" className={field + ' w-32'} defaultValue={s.speechModel}
-            onBlur={(e) => void save({ speechModel: e.target.value.trim() || 'tts-1' })} />
-          <EditableChoice key={s.speechProviderId} label="在线音色" value={s.speechVoice || 'nova'}
-            items={['nova', 'alloy', 'echo', 'shimmer', 'onyx', 'fable']}
-            onChange={(voice) => void save({ speechVoice: voice })} />
-        </> : <Choice label="英文音色" className="w-72" value={local.includes(s.speechVoice) ? s.speechVoice : ''}
+            { value: 'local', label: '系统离线语音', icon: HardDrive },
+            { value: 'online', label: '在线 · ' + new URL(service.url).host, icon: Cloud }
+          ]} /> : <span className="mr-2 flex shrink-0 items-center gap-2 text-zinc-300">
+            <HardDrive size={16} className="text-zinc-400" />系统离线语音
+          </span>}
+        {online ? <span className="max-w-64 truncate px-1 text-zinc-300" title={service.model + ' · ' + service.voice}>
+          {service.model} · {service.voice}
+        </span> : <Choice label="英文音色" className="w-72" value={local.includes(s.speechVoice) ? s.speechVoice : ''}
           onChange={(voice) => void save({ speechVoice: voice })}
           options={[
             { value: '', label: local.length ? '自动 · ' + local[0] : '未找到英文语音' },
             ...local.map((name) => ({ value: name, label: name }))
           ]} />}
-        <button onClick={() => { setWarning(false); speak('Every day is a fresh start.') }}
-          className="flex items-center gap-1.5 rounded-md bg-teal-700 px-3 py-1.5 text-white"><Volume2 size={16} />试听</button>
+        <button disabled={!online && !local.length} onClick={() => { setWarning(false); speak('Every day is a fresh start.') }}
+          className="flex h-9 shrink-0 items-center gap-1.5 rounded-md bg-teal-700 px-3 text-white disabled:opacity-50"><Volume2 size={16} />试听</button>
+        <button aria-label="配置在线语音" title="配置在线语音" aria-expanded={editing}
+          onClick={() => { stopSpeech(); setWarning(false); setEditing(!editing) }}
+          className="ml-auto flex h-9 shrink-0 items-center gap-1.5 rounded-md px-2 text-xs text-zinc-400 hover:bg-zinc-800 hover:text-teal-300 aria-expanded:text-teal-300">
+          <Settings2 size={16} /><span className="hidden @min-[720px]:inline">配置在线语音</span>
+        </button>
       </div>
-      {online && <p className="text-xs text-zinc-400">朗读文本将发送至所选服务的 /audio/speech 接口，可能产生费用。</p>}
+      {online && <p className="text-xs text-zinc-400">朗读文本将发送至所选语音服务，可能产生费用。</p>}
       {warning && <p className="text-xs text-amber-500">在线语音不可用，已尝试系统语音。</p>}
+      {editing && <SpeechSetup service={service} rate={s.speechRate} onCancel={() => setEditing(false)}
+        onSave={(speechService) => save({ speechService, useOnlineSpeech: !!speechService })} />}
       <label className="flex items-center gap-4">语速
         <input type="range" min="0.75" max="1.5" step="0.05" className="speed-slider w-44" value={s.speechRate}
           style={{ '--played': ((s.speechRate - 0.75) / 0.75) * 100 + '%' } as React.CSSProperties}
@@ -352,6 +361,92 @@ function VoiceSettings({ settings: s, save }: {
         <label className="flex items-center gap-2"><input type="checkbox" checked={s.speakOnReview}
           onChange={(e) => void save({ speakOnReview: e.target.checked })} />识记时自动朗读</label>
       </div>
+    </div>
+  )
+}
+
+function SpeechSetup({ service, rate, onCancel, onSave }: {
+  service: SpeechService | null
+  rate: number
+  onCancel: () => void
+  onSave: (next: SpeechService | null) => Promise<void>
+}): React.JSX.Element {
+  const [draft, setDraft] = useState<SpeechDraft>({
+    url: service?.url ?? '', apiKey: '', model: service?.model ?? '', voice: service?.voice ?? ''
+  })
+  const [verified, setVerified] = useState<SpeechService | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const sequence = useRef(0)
+  useEffect(() => () => { sequence.current++; stopSpeech() }, [])
+
+  function change(field: keyof SpeechDraft, value: string): void {
+    sequence.current++
+    stopSpeech()
+    setBusy(false)
+    setVerified(null)
+    setError('')
+    setDraft({ ...draft, [field]: value, ...(field === 'url' ? { apiKey: '' } : {}) })
+  }
+
+  async function test(): Promise<void> {
+    const id = ++sequence.current
+    stopSpeech()
+    setVerified(null)
+    setBusy(true)
+    setError('')
+    try {
+      const result = await window.api.previewSpeech(draft)
+      if (id !== sequence.current) return
+      if (!result.ok) return setError(result.message)
+      await playSpeechPreview(result.audio, rate)
+      if (id === sequence.current) setVerified(result.service)
+    } catch {
+      if (id === sequence.current) setError('无法播放语音接口返回的音频。')
+    } finally {
+      if (id === sequence.current) setBusy(false)
+    }
+  }
+
+  async function remove(): Promise<void> {
+    if (!service || !await window.api.confirm({ kind: 'delete', message: '移除在线语音？',
+      subject: new URL(service.url).host, detail: '将删除本机语音配置和对应密钥，恢复系统离线语音。', okLabel: '移除' })) return
+    await onSave(null)
+  }
+
+  return (
+    <div className="rise-in space-y-3 border-y border-zinc-800 py-3">
+      <div className="grid grid-cols-2 gap-3">
+        <Field label="语音接口地址（OpenAI 兼容）">
+          <input className={inputCls} value={draft.url} onChange={(e) => change('url', e.target.value)}
+            placeholder="https://…/v1/audio/speech" spellCheck={false} />
+        </Field>
+        <Field label="语音 API Key">
+          <input className={inputCls} type="password" autoComplete="off" value={draft.apiKey}
+            placeholder={service ? '更改配置需重新填写密钥' : '无需鉴权时可留空'} onChange={(e) => change('apiKey', e.target.value)} />
+        </Field>
+        <Field label="语音模型">
+          <input className={inputCls} value={draft.model} onChange={(e) => change('model', e.target.value)} placeholder="模型 ID" spellCheck={false} />
+        </Field>
+        <Field label="在线音色">
+          <input className={inputCls} value={draft.voice} onChange={(e) => change('voice', e.target.value)} placeholder="音色 ID" spellCheck={false} />
+        </Field>
+      </div>
+      <p className="text-xs leading-5 text-zinc-400">试听只发送“Every day is a fresh start.”，启用后会发送朗读文本，均可能收费。</p>
+      <div className="flex flex-wrap items-center justify-end gap-2">
+        {service && <button className="flex items-center gap-1 text-xs text-red-400" onClick={() => void remove()}>
+          <Trash2 size={14} />移除在线语音
+        </button>}
+        <span role="status" className="mr-auto text-xs text-teal-300">{verified && '试听通过'}</span>
+        <MiniBtn onClick={onCancel}>取消</MiniBtn>
+        <button className="flex h-8 w-28 items-center justify-center gap-1.5 rounded-md border border-zinc-700 text-xs hover:border-teal-500 disabled:opacity-50"
+          onClick={() => void test()} disabled={busy || !draft.url.trim() || !draft.model.trim() || !draft.voice.trim()}>
+          {busy ? <RefreshCw className="animate-spin" size={14} /> : <Volume2 size={14} />}{busy ? '验证中…' : '验证并试听'}
+        </button>
+        <button className="flex h-8 items-center gap-1.5 rounded-md bg-teal-700 px-3 text-xs text-white disabled:opacity-50"
+          onClick={() => { if (verified) void onSave(verified) }} disabled={!verified}><Check size={14} />保存并启用</button>
+      </div>
+      {error && <p role="alert" className="text-xs text-red-400">{error}</p>}
     </div>
   )
 }

@@ -152,8 +152,8 @@ export interface AppSettings {
   autoCheckUpdates: boolean
   speechRate: number
   speechVoice: string
-  speechProviderId: string
-  speechModel: string
+  speechService: SpeechService | null
+  useOnlineSpeech: boolean
   speakOnLookup: boolean
   speakOnReview: boolean
   providers: ProviderConfig[]
@@ -179,6 +179,18 @@ export interface SpeechResult {
   mime?: string
   fallback?: boolean
 }
+
+export interface SpeechService {
+  id: string
+  url: string
+  model: string
+  voice: string
+}
+
+export type SpeechDraft = Omit<SpeechService, 'id'> & { apiKey: string }
+export type SpeechPreview =
+  | { ok: true; service: SpeechService; audio: Uint8Array }
+  | { ok: false; message: string }
 
 export interface LookupStartPayload {
   lookupId: string

@@ -66,6 +66,7 @@ const api: Api = {
   storageInfo: () => ipcRenderer.invoke(CH.STORAGE_INFO),
   backupDb: () => ipcRenderer.invoke(CH.STORAGE_BACKUP),
   speechVoices: () => ipcRenderer.invoke(CH.SPEECH_VOICES),
+  previewSpeech: (draft) => ipcRenderer.invoke(CH.SPEECH_PREVIEW, draft),
   synthesize: (text, localOnly) => ipcRenderer.invoke(CH.SPEECH_AUDIO, text, localOnly),
   updateStatus: () => ipcRenderer.invoke(CH.UPDATE_STATUS),
   updateAction: (action) => ipcRenderer.invoke(CH.UPDATE_ACTION, action),

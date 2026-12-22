@@ -1,6 +1,5 @@
 import { useRef } from 'react'
 import { Select } from '@base-ui/react/select'
-import { Autocomplete } from '@base-ui/react/autocomplete'
 import { Combobox } from '@base-ui/react/combobox'
 import { Check, ChevronDown, Search, type LucideIcon } from 'lucide-react'
 
@@ -91,40 +90,5 @@ export function ModelField({ label, value, models, onChange }: {
         )}
       </div>
     </div>
-  )
-}
-
-// 兼容服务可能提供自己的音色 ID，保留自由输入，选中预设或结束编辑时才写入配置。
-export function EditableChoice({ label, value, onChange, items }: {
-  label: string
-  value: string
-  onChange: (value: string) => void
-  items: string[]
-}): React.JSX.Element {
-  return (
-    <Autocomplete.Root items={items} defaultValue={value} mode="none" openOnInputClick
-      onValueChange={(v, event) => { if (event.reason === 'item-press' && v !== value) onChange(v) }}>
-      <Autocomplete.InputGroup className="choice-trigger w-36">
-        <Autocomplete.Input aria-label={label} className="min-w-0 flex-1 outline-none" placeholder="nova"
-          onBlur={(e) => {
-            const next = e.currentTarget.value.trim()
-            if (next !== value) onChange(next)
-          }} />
-        <Autocomplete.Trigger aria-label="选择音色"><ChevronDown className="choice-arrow" size={15} /></Autocomplete.Trigger>
-      </Autocomplete.InputGroup>
-      <Autocomplete.Portal>
-        <Autocomplete.Positioner sideOffset={6} collisionPadding={10} className="choice-position">
-          <Autocomplete.Popup className="choice-menu">
-            <Autocomplete.List className="choice-list" aria-label={label}>
-              {(item: string) => (
-                <Autocomplete.Item key={item} value={item} className="choice-item" data-selected={item === value || undefined}>
-                  {item}{item === value && <Check className="ml-auto" size={15} strokeWidth={2.5} />}
-                </Autocomplete.Item>
-              )}
-            </Autocomplete.List>
-          </Autocomplete.Popup>
-        </Autocomplete.Positioner>
-      </Autocomplete.Portal>
-    </Autocomplete.Root>
   )
 }

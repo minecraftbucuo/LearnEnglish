@@ -13,6 +13,8 @@ import type {
   Rating,
   StorageInfo,
   UpdateStatus,
+  SpeechDraft,
+  SpeechPreview,
   SpeechResult,
   ReviewCard,
   ReviewMode,
@@ -147,6 +149,7 @@ export interface Api {
   storageInfo(): Promise<StorageInfo>
   backupDb(): Promise<string>
   speechVoices(): Promise<string[]>
+  previewSpeech(draft: SpeechDraft): Promise<SpeechPreview>
   synthesize(text: string, localOnly?: boolean): Promise<SpeechResult>
   updateStatus(): Promise<UpdateStatus>
   updateAction(action: 'check' | 'download' | 'install'): Promise<void>

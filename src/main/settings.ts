@@ -2,14 +2,21 @@ import Store from 'electron-store'
 import { app } from 'electron'
 import type { AppSettings } from '@shared/types'
 import { thinkingMode } from '@shared/thinking'
+import { publicSpeechService, takeSpeechPreview, validSpeechService, type SavedSpeechService } from './speech-service'
 
-const DEFAULTS: AppSettings = {
+type StoredSettings = Omit<AppSettings, 'speechService'> & {
+  speechService: SavedSpeechService | null
+  speechProviderId?: string
+  speechModel?: string
+}
+
+const DEFAULTS: StoredSettings = {
   hardwareAcceleration: true,
   autoCheckUpdates: true,
   speechRate: 1.1,
   speechVoice: '',
-  speechProviderId: '',
-  speechModel: 'tts-1',
+  speechService: null,
+  useOnlineSpeech: false,
   speakOnLookup: false,
   speakOnReview: false,
   providers: [],
@@ -22,10 +29,17 @@ const DEFAULTS: AppSettings = {
   promptCards: {}
 }
 
-const store = new Store<AppSettings>({ defaults: DEFAULTS })
+const store = new Store<StoredSettings>({ defaults: DEFAULTS })
+
+export function getSpeechSettings() {
+  const { speechProviderId, speechVoice, speechService, useOnlineSpeech } = store.store
+  return { speechVoice: speechProviderId ? '' : speechVoice, service: useOnlineSpeech ? validSpeechService(speechService) : null }
+}
 
 export function getSettings(): AppSettings {
-  const s = store.store
+  // 旧版的聊天供应商选择从未验证过朗读能力，不能继承为语音服务。
+  const { speechProviderId, speechModel: _oldModel, speechService: storedService, ...s } = store.store
+  const speechService = validSpeechService(storedService)
   const providers = Array.isArray(s.providers) ? s.providers : []
   // 旧开关迁移为策略；只在用户保存设置时持久化。
   for (const p of providers) {
@@ -54,6 +68,9 @@ export function getSettings(): AppSettings {
   return {
     ...DEFAULTS,
     ...s,
+    speechService: speechService ? publicSpeechService(speechService) : null,
+    useOnlineSpeech: !!speechService && s.useOnlineSpeech,
+    speechVoice: speechProviderId ? '' : s.speechVoice,
     hotkeys: { ...DEFAULTS.hotkeys, ...(s.hotkeys ?? {}) },
     promptCards,
     providers
@@ -69,7 +86,11 @@ export function setSettings(patch: Partial<AppSettings>): AppSettings {
     promptCards: patch.promptCards ?? current.promptCards,
     providers: patch.providers ?? current.providers
   }
-  store.set(next)
+  const service = patch.speechService === undefined
+    ? validSpeechService(store.get('speechService')) : takeSpeechPreview(patch.speechService)
+  next.speechService = service ? publicSpeechService(service) : null
+  next.useOnlineSpeech = !!service && next.useOnlineSpeech
+  store.store = { ...next, speechService: service }
   if (current.autostart !== next.autostart) applyAutostart(next)
   return next
 }
