@@ -48,6 +48,8 @@ export const CH = {
   PROVIDER_TEST: 'provider:test',
   STORAGE_INFO: 'storage:info',
   STORAGE_BACKUP: 'storage:backup',
+  UPDATE_STATUS: 'update:status',
+  UPDATE_ACTION: 'update:action',
   SCREENSHOT_CONFIRM: 'screenshot:confirm',
   SCREENSHOT_CANCEL: 'screenshot:cancel',
   APP_OPEN_MAIN: 'app:openMain',

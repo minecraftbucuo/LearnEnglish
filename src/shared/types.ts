@@ -144,6 +144,7 @@ export type PromptKindKey = 'word' | 'sentence' | 'zhWord' | 'zhSentence'
 export type PromptCardSet = Partial<Record<PromptKindKey, PromptCard[]>>
 
 export interface AppSettings {
+  autoCheckUpdates: boolean
   providers: ProviderConfig[]
   activeProviderId: string
   hotkeys: HotkeyConfig
@@ -152,6 +153,14 @@ export interface AppSettings {
   autostart: boolean
   theme: 'dark' | 'light'
   promptCards: PromptCardSet // 未设置的 kind 使用内置默认
+}
+
+export interface UpdateStatus {
+  phase: 'idle' | 'unsupported' | 'checking' | 'current' | 'available' | 'downloading' | 'ready' | 'error'
+  version?: string
+  size?: number
+  percent?: number
+  message?: string
 }
 
 export interface LookupStartPayload {

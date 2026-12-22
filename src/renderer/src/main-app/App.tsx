@@ -5,6 +5,7 @@ import { LibraryPage } from './pages/LibraryPage'
 import { ReviewPage } from './pages/ReviewPage'
 import { StatsPage } from './pages/StatsPage'
 import { SettingsPage } from './pages/SettingsPage'
+import { Updates, useUpdates } from './Updates'
 
 export type Tab = 'library' | 'review' | 'stats' | 'settings'
 
@@ -21,6 +22,7 @@ export default function App(): React.JSX.Element {
   // 从学习页数据卡点进生词本时携带的学习状态筛选
   const [libraryStatus, setLibraryStatus] = useState<ReviewWordStatus | undefined>(undefined)
   const [aboutOpen, setAboutOpen] = useState(false)
+  const updates = useUpdates()
 
   // 关于弹窗：Esc 关闭
   useEffect(() => {
@@ -107,10 +109,10 @@ export default function App(): React.JSX.Element {
         </nav>
         <button
           onClick={() => setAboutOpen(true)}
-          title="关于"
+          title="关于与更新"
           className="cursor-pointer px-4 pb-4 pt-1 text-left text-[11px] text-zinc-600 transition hover:text-zinc-300"
         >
-          v{__APP_VERSION__} · 数据仅存本机
+          v{__APP_VERSION__} · {updates.version ? <span className="text-teal-500">有新版本</span> : '关于与更新'}
         </button>
       </aside>
 
@@ -143,7 +145,8 @@ export default function App(): React.JSX.Element {
           onClick={() => setAboutOpen(false)}
         >
           <div
-            className="w-80 rounded-2xl border border-zinc-800 bg-zinc-900 px-6 py-6 text-center shadow-xl shadow-black/50"
+            role="dialog" aria-label="关于与更新"
+            className="w-96 rounded-lg border border-zinc-800 bg-zinc-900 px-6 py-6 text-center shadow-xl shadow-black/50"
             onClick={(e) => e.stopPropagation()}
           >
             <img src={iconUrl} alt="LearnEnglish" className="mx-auto h-14 w-14 rounded-xl" />
@@ -152,7 +155,7 @@ export default function App(): React.JSX.Element {
             <p className="mt-3 text-xs leading-5 text-zinc-400">
               快捷查词 + AI 讲解 + 间隔重复复习的英语学习工具
             </p>
-            <div className="mt-3 text-[11px] text-zinc-600">数据仅存本机，不上传学习记录</div>
+            <div className="mt-4"><Updates status={updates} /></div>
             <button
               onClick={() =>
                 void window.api.openExternal('https://github.com/minecraftbucuo/LearnEnglish')

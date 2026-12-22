@@ -3,6 +3,7 @@ import { app } from 'electron'
 import type { AppSettings } from '@shared/types'
 
 const DEFAULTS: AppSettings = {
+  autoCheckUpdates: true,
   providers: [],
   activeProviderId: '',
   hotkeys: { lookup: 'Alt+Q', screenshot: 'Alt+X', main: 'Alt+E', recover: 'Alt+W' },

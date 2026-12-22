@@ -10,6 +10,7 @@ import type {
   ProviderTestResult,
   Rating,
   StorageInfo,
+  UpdateStatus,
   ReviewCard,
   ReviewMode,
   ReviewQueue,
@@ -129,6 +130,9 @@ export interface Api {
   providerTest(p: ProviderConfig, useVision?: boolean): Promise<ProviderTestResult>
   storageInfo(): Promise<StorageInfo>
   backupDb(): Promise<string>
+  updateStatus(): Promise<UpdateStatus>
+  updateAction(action: 'check' | 'download' | 'install'): Promise<void>
+  onUpdateStatus(cb: (status: UpdateStatus) => void): Unsubscribe
 
   // ---- 截图 ----
   screenshotConfirm(rect: SelectionRect): Promise<void>

@@ -134,6 +134,7 @@ FSRS 间隔重复，先复习到期词，再学新词：
 - **提示词要求卡**：讲解内容按卡片拼装（音标 / 释义 / 例句 / 助记 / 拓展……），勾选启用、点内容直接编辑（失焦保存），可还原单组或全部默认；结构化输出约定由程序自动追加，随便改不会破坏划重点 / 复习功能
 - **全局快捷键**：点击输入框后按下组合键即录入新键
 - **失焦隐藏 / 开机自启 / 黑白主题**
+- **版本与更新**：Windows 安装版和 Linux AppImage 启动后及每 12 小时检查 GitHub 正式发布的版本，可关闭。点击左下角版本号可手动检查、查看日志、下载和确认重启安装。开发模式不启用更新。
 - **数据与存储**：可手动备份词库（不含 API Key）；每天首次启动已有词库时自动备份，`backups` 下保留最近 7 份自动快照，手动快照不会轮换。恢复前从托盘完全退出，另存原数据库及其 `-wal`、`-shm` 文件并移出数据目录，再将快照复制为 `learn-english.db`。
 
 ## 🚀 下载安装
@@ -187,7 +188,7 @@ pnpm dist        # 打包：Windows 出 NSIS 安装包，Linux 出 AppImage（�
 | 配置与 API Key | `%APPDATA%\LearnEnglish\config.json` | `~/.config/LearnEnglish/config.json` |
 | 界面偏好 | `%APPDATA%\LearnEnglish\ui-prefs.json` | `~/.config/LearnEnglish/ui-prefs.json` |
 
-> AI API Key 仅保存在本机 `config.json`。除你配置的 AI 服务外，应用不会向任何服务器发送数据。
+> AI API Key 保存在本机 `config.json`。更新检查仅访问 GitHub 发布渠道，不上传词库、学习记录或 AI 配置。
 
 ---
 

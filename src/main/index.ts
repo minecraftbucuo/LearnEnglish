@@ -12,6 +12,11 @@ import {
   showMainWindow
 } from './windows'
 import { initTray, destroyTray } from './tray'
+import updater from 'electron-updater'
+import { ipcMain } from 'electron'
+import { CH } from '@shared/channels'
+import { broadcast } from './windows'
+import { createUpdates } from './updates'
 
 app.setAppUserModelId('com.learnenglish.desktop')
 // 禁用 GPU 加速：纯 2D 界面用软件渲染足够，避免远程桌面/虚拟机/老驱动下
@@ -35,6 +40,22 @@ if (!gotLock) {
       return
     }
     registerIpc()
+    const supported = app.isPackaged && (process.platform === 'win32' ||
+      (process.platform === 'linux' && !!process.env.APPIMAGE))
+    const updates = createUpdates(supported ? updater.autoUpdater : null, (s) => broadcast(CH.UPDATE_STATUS, s))
+    ipcMain.handle(CH.UPDATE_STATUS, () => updates.status())
+    ipcMain.handle(CH.UPDATE_ACTION, (_e, action) => updates.action(action))
+    if (supported) {
+      const check = () => {
+        if (getSettings().autoCheckUpdates && updates.status().phase !== 'available') void updates.action('check')
+      }
+      const first = setTimeout(check, 15_000)
+      const periodic = setInterval(check, 12 * 60 * 60 * 1000)
+      app.once('will-quit', () => {
+        clearTimeout(first)
+        clearInterval(periodic)
+      })
+    }
     createMainWindow()
     createPopupWindow()
     createOverlayWindow()

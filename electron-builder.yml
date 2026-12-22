@@ -1,5 +1,10 @@
 appId: com.learnenglish.desktop
 productName: LearnEnglish
+publish:
+  provider: github
+  owner: minecraftbucuo
+  repo: LearnEnglish
+  releaseType: draft
 directories:
   buildResources: build
 files:

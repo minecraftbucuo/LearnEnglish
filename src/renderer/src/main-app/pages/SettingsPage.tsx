@@ -10,6 +10,7 @@ import type {
 } from '@shared/types'
 import { DEFAULT_PROMPT_CARDS, PROMPT_KIND_LABELS } from '@shared/prompt-cards'
 import { fmtBytes } from '../../utils'
+import { Updates, useUpdates } from '../Updates'
 
 const PRESETS: {
   name: string
@@ -54,6 +55,7 @@ const PRESETS: {
 const PROMPT_KINDS = Object.keys(PROMPT_KIND_LABELS) as PromptKindKey[]
 
 export function SettingsPage(): React.JSX.Element {
+  const updates = useUpdates()
   const [settings, setSettings] = useState<AppSettings | null>(null)
   const [saved, setSaved] = useState(false)
   const [storage, setStorage] = useState<StorageInfo | null>(null)
@@ -227,6 +229,17 @@ export function SettingsPage(): React.JSX.Element {
             />
             开机自启（仅安装版生效）
           </label>
+        </Section>
+
+        <Section title="版本与更新">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <label className="flex items-center gap-2 text-sm">
+              <input type="checkbox" className="accent-teal-600" checked={settings.autoCheckUpdates}
+                onChange={(e) => void save({ autoCheckUpdates: e.target.checked })} />
+              自动检查更新 · v{__APP_VERSION__}
+            </label>
+            <Updates status={updates} />
+          </div>
         </Section>
 
         {/* 提示词组装 */}

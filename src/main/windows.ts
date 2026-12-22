@@ -91,7 +91,11 @@ export function createMainWindow(): BrowserWindow {
 export function showMainWindow(tab?: string): void {
   if (!mainWindow || mainWindow.isDestroyed()) createMainWindow()
   const win = mainWindow!
-  if (tab) win.webContents.send(CH.MAIN_NAVIGATE, tab)
+  if (tab) {
+    const navigate = () => win.webContents.send(CH.MAIN_NAVIGATE, tab)
+    if (win.webContents.isLoading()) win.webContents.once('did-finish-load', navigate)
+    else navigate()
+  }
   if (win.isMinimized()) win.restore()
   win.show()
   win.focus()
