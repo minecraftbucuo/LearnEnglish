@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
 import { ArrowLeft, ArrowRight, ArrowUpRight, CheckCircle2, ChevronLeft, ChevronRight, Flame, Headphones, Keyboard, Layers, Undo2, Volume2 } from 'lucide-react'
 import type {
   Entry,
@@ -13,6 +13,7 @@ import { fmtDateTime, isZhText, speak } from '../../utils'
 import { prepareSpeech, stopSpeech } from '../../speech'
 import { EmText } from '../../components/EmText'
 import { Md } from '../../components/Md'
+import { clozeParts } from '../cloze'
 
 type Phase = 'idle' | 'session' | 'done'
 
@@ -255,7 +256,7 @@ export function ReviewPage({
             <div key={entry.id} className="flex items-center gap-3 border-b border-zinc-800 py-1.5">
               <button className="tool" title="朗读" disabled={isZhText(entry.text)} onClick={() => speak(entry.text)}><Volume2 /></button>
               <button onClick={() => onOpenWords(undefined, entry.id)} className="grid min-w-0 flex-1 grid-cols-[minmax(0,2fr)_minmax(0,3fr)_auto] items-center gap-3 py-1 text-left text-sm">
-                <span className="truncate font-medium">{entry.text}</span>
+                <span className={isZhText(entry.text) ? 'truncate font-medium' : 'exam-text truncate text-[17px]'}>{entry.text}</span>
                 <span className="truncate text-zinc-500">{entry.structured?.definitionZh || entry.structured?.translation || entry.structured?.equivalents?.[0]?.en}</span>
                 <span className="text-xs text-zinc-500">{fmtDateTime(entry.updatedAt).slice(5)}</span>
               </button>
@@ -294,16 +295,19 @@ const SELF_RATINGS: { rating: Rating; label: string; color: string; key: string 
   { rating: 1, label: '不认识', color: 'bg-red-500/10 text-red-300 hover:bg-red-500/20', key: '3' }
 ]
 
-/** 把例句里的目标词（含常见屈折变化）挖空成 ＿＿＿；找不到目标词时返回原文不挖 */
-function blankExample(exEn: string, word: string): { text: string; blanked: boolean } {
-  const plain = exEn.replace(/\*\*/g, '')
-  const w = word.trim()
-  if (!w || w.length > 40) return { text: plain, blanked: false }
-  const esc = w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-  const re = new RegExp(`\\b(${esc}(?:s|es|ed|d|ing)?)\\b`, 'i')
-  if (!re.test(plain)) return { text: plain, blanked: false }
-  const text = plain.replace(new RegExp(`\\b(${esc}(?:s|es|ed|d|ing)?)\\b`, 'gi'), '＿＿＿')
-  return { text, blanked: true }
+function ClozeExample({ entry }: { entry: Entry }): React.JSX.Element | null {
+  const parts = clozeParts(entry.text, [entry.context, ...(entry.structured?.examples ?? []).map((ex) => ex.en)])
+  if (!parts) return null
+  return (
+    <p className="exam-text mx-auto mt-5 max-w-lg select-text text-center text-[19px] leading-8 text-balance text-zinc-300">
+      {parts.map((part, i) => (
+        <Fragment key={i}>
+          {i > 0 && <span className="cloze-line" role="img" aria-label="填空" />}
+          {part}
+        </Fragment>
+      ))}
+    </p>
+  )
 }
 
 function ReviewSession({
@@ -345,10 +349,6 @@ function ReviewSession({
   const s = entry.structured
   const isZh = isZhText(entry.text)
   const answerText = s?.definitionZh || s?.translation || ''
-  // 默默背单词式提示：例句挖空目标词
-  const blank = [entry.context, ...(s?.examples ?? []).map((ex) => ex.en)]
-    .filter((v): v is string => !!v && v.length < 350)
-    .map((v) => blankExample(v, entry.text)).find((v) => v.blanked)
   // 拼写只对「有释义的英文单词」生效；句子/中文词/无释义卡自动按识记翻面处理（否则无法作答会卡死）
   const dictation = mode === 'dictation'
   const spelling = mode !== 'recall' && entry.type === 'word' && !isZh && (!!answerText || dictation)
@@ -466,6 +466,11 @@ function ReviewSession({
   const showBack = recallLike ? flipped : spellingStatus === 'revealed'
   const grading = showBack && !card.preview
   const showInput = spelling && (spellingStatus === 'typing' || spellingStatus === 'wrong')
+  const hasExplanation = s && (answerText || s.equivalents?.length)
+  const longTitle = entry.text.length > 30
+  const titleStyle = isZh
+    ? 'word-title font-semibold ' + (longTitle ? 'text-xl' : 'text-4xl')
+    : 'exam-text ' + (longTitle || entry.type === 'sentence' ? 'text-2xl leading-relaxed text-balance' : 'text-[40px] font-bold leading-tight')
 
   return (
     <div className="flex h-full flex-col px-6 py-5">
@@ -523,14 +528,10 @@ function ReviewSession({
                 <button className="rounded-full bg-teal-500/10 p-5 text-teal-300 hover:bg-teal-500/20" title="再听一次" onClick={() => speak(entry.text)}><Volume2 size={28} /></button>
               ) : <>
               <div className="mt-3 select-text text-center text-xl font-medium text-zinc-100">
-                {s?.pos && <span className="mr-1.5 text-teal-300">{s.pos}</span>}
+                {s?.pos && <span className="exam-text mr-1.5 italic text-teal-300">{s.pos}</span>}
                 {answerText}
               </div>
-              {blank?.blanked && (
-                <div className="mx-auto mt-4 max-w-md select-text text-center text-[13px] leading-6 text-zinc-400">
-                  {blank.text}
-                </div>
-              )}
+              <ClozeExample entry={entry} />
               </>}
               {showInput && (
                 <div
@@ -541,6 +542,9 @@ function ReviewSession({
                     <input
                       ref={inputRef}
                       autoFocus
+                      autoComplete="off"
+                      spellCheck={false}
+                      aria-label={dictation ? '听写答案' : '拼写答案'}
                       value={spellingInput}
                       onChange={(e) => {
                         setSpellingInput(e.target.value)
@@ -553,15 +557,15 @@ function ReviewSession({
                         e.stopPropagation()
                       }}
                       placeholder="输入英文后回车"
-                      className={`min-w-0 flex-1 rounded-lg border bg-zinc-800 px-3 py-2.5 text-center text-lg text-zinc-100 outline-none transition ${
+                      className={`exam-text h-12 min-w-0 flex-1 rounded-lg border bg-zinc-800 px-3 text-center text-[22px] text-zinc-100 outline-none transition ${
                         spellingStatus === 'wrong'
                           ? 'border-red-500/60'
-                          : 'border-zinc-700 focus:border-violet-500'
+                          : 'border-zinc-700 focus:border-teal-500'
                       }`}
                     />
                     <button
                       onClick={submitSpelling}
-                      className="rounded-lg bg-violet-600 px-5 py-2.5 text-sm text-white hover:bg-violet-500"
+                      className="h-12 rounded-lg bg-teal-700 px-5 text-sm text-white hover:bg-teal-600"
                     >
                       检查
                     </button>
@@ -583,31 +587,17 @@ function ReviewSession({
             </>
           ) : (
             <>
-              <div className={`word-title select-text text-center font-semibold text-zinc-100 ${entry.text.length > 30 ? 'text-xl' : 'text-4xl'}`}>
+              <div className={`max-w-full select-text text-center text-zinc-100 ${titleStyle}`}>
                 {entry.text}
                 {!isZh && <button className="tool ml-2 align-middle" title="朗读" onClick={() => speak(entry.text)}><Volume2 /></button>}
               </div>
-              {showBack && spelling && (s?.phonetic || s?.pos) && (
-                <div className="mt-2 select-text text-sm text-zinc-500">
-                  {s?.phonetic && <span className="mr-2">{s.phonetic}</span>}
-                  {s?.pos && <span className="text-teal-500">{s.pos}</span>}
+              {(!showBack || !hasExplanation) && (s?.phonetic || s?.pos) && (
+                <div className="exam-text mt-2 select-text text-[17px] text-zinc-400">
+                  {s.phonetic && <span className="mr-2">{s.phonetic}</span>}
+                  {s.pos && <span className="italic text-teal-300">{s.pos}</span>}
                 </div>
               )}
-              {recallLike && !flipped && (
-                <>
-                  {(s?.phonetic || s?.pos) && (
-                    <div className="mt-2 select-text text-sm text-zinc-500">
-                      {s?.phonetic && <span className="mr-2">{s.phonetic}</span>}
-                      {s?.pos && <span className="text-teal-500">{s.pos}</span>}
-                    </div>
-                  )}
-                  {blank?.blanked && (
-                    <div className="mx-auto mt-5 max-w-md select-text text-center text-[13px] leading-6 text-zinc-400">
-                      {blank.text}
-                    </div>
-                  )}
-                </>
-              )}
+              {recallLike && !flipped && <ClozeExample entry={entry} />}
             </>
           )}
 
@@ -619,13 +609,13 @@ function ReviewSession({
         {/* 背面内容 */}
         {showBack && (
           <div className="rise-in border-t border-zinc-800 px-6 py-5">
-            {s && (answerText || s.equivalents?.length) ? (
+            {hasExplanation && s ? (
               <div className="space-y-3">
-                {s.equivalents?.map((v) => <div key={v.en} className="text-center">{v.en} <button className="tool align-middle" title="朗读" onClick={() => speak(v.en)}><Volume2 /></button></div>)}
+                {s.equivalents?.map((v) => <div key={v.en} className="exam-text select-text text-center text-xl">{v.en} <button className="tool align-middle" title="朗读" onClick={() => speak(v.en)}><Volume2 /></button></div>)}
                 {(s.phonetic || s.pos || s.definitionZh) && (
                   <div className="text-center">
-                    {s.phonetic && <span className="mr-2 text-zinc-500">{s.phonetic}</span>}
-                    {s.pos && <span className="mr-1 font-medium text-teal-300">{s.pos}</span>}
+                    {s.phonetic && <span className="exam-text mr-2 text-[17px] text-zinc-400">{s.phonetic}</span>}
+                    {s.pos && <span className="exam-text mr-1 text-[17px] italic text-teal-300">{s.pos}</span>}
                     <span className="text-zinc-200">
                       <EmText text={s.definitionZh ?? ''} />
                     </span>
@@ -636,12 +626,12 @@ function ReviewSession({
                     <EmText text={s.translation} />
                   </div>
                 )}
-                {entry.context && <p className="select-text text-sm leading-6 text-zinc-300">{entry.context}</p>}
+                {entry.context && <p className="exam-text select-text text-lg leading-7 text-zinc-300"><EmText text={entry.context} /></p>}
                 {s.examples && s.examples.length > 0 && (
                   <div className="border-l-2 border-teal-600 px-4 py-1">
                     {s.examples.slice(0, 2).map((ex, i) => (
                       <div key={i} className="mb-1.5 last:mb-0">
-                        <div className="select-text text-[13px] text-zinc-300">
+                        <div className="exam-text select-text text-lg leading-7 text-zinc-300">
                           <EmText text={ex.en} />
                           <button className="tool ml-1 align-middle" title="朗读例句" onClick={() => speak(ex.en)}><Volume2 /></button>
                         </div>
@@ -656,7 +646,7 @@ function ReviewSession({
                   <div>
                     {s.keyPoints.map((k, i) => (
                       <div key={i} className="text-[13px] leading-6">
-                        <span className="font-medium text-teal-300">
+                        <span className="exam-text text-[17px] text-teal-300">
                           <EmText text={k.term} boldClass="font-medium" />
                         </span>
                         <span className="select-text text-zinc-400">

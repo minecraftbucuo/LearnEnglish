@@ -81,6 +81,20 @@ button:focus-visible, summary:focus-visible, input:is([type='checkbox'], [type='
 .tool[aria-pressed='true'] { color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
 .tool.danger:hover { color: var(--color-red-400); }
 .word-title { font-family: Georgia, 'Microsoft YaHei', serif; overflow-wrap: anywhere; }
+.exam-text {
+  font-family: 'Times New Roman', 'Liberation Serif', 'Nimbus Roman', 'DejaVu Serif', 'Microsoft YaHei', 'Noto Sans CJK SC', serif;
+  overflow-wrap: anywhere;
+  letter-spacing: 0;
+}
+.cloze-line {
+  display: inline-block;
+  width: 4.25em;
+  max-width: 100%;
+  margin: 0 .1em;
+  vertical-align: -.04em;
+  border-bottom: 1px solid currentColor;
+}
+.exam-text::placeholder { font-family: 'Segoe UI', 'Microsoft YaHei', system-ui, sans-serif; font-size: 15px; }
 .study-progress { display: block; width: 100%; height: 7px; appearance: none; }
 .study-progress::-webkit-progress-bar { background: var(--color-zinc-800); border-radius: 4px; }
 .study-progress::-webkit-progress-value { background: #0bad91; border-radius: 4px; }
