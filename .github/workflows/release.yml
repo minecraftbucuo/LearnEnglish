@@ -1,7 +1,7 @@
 name: Release
 
 # 推送 v* 标签触发：Windows 出 NSIS 安装包，Linux 出 AppImage，
-# 由 electron-builder 上传到同一次 tag 对应的 GitHub Release（草稿，需手动发布）
+# 默认只上传到草稿。正式版可在附注标签末尾单独写一段 Release: publish。
 on:
   push:
     tags:
@@ -31,6 +31,62 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
+      - run: pnpm typecheck
+      - run: pnpm test
+
       - run: pnpm run dist
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  publish:
+    needs: release
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: 校验正式版标签、更新清单和安装包，按标签授权发布
+        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8
+        with:
+          script: |
+            const { execFileSync } = require('node:child_process')
+            const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).trimEnd()
+            const tag = context.ref.slice('refs/tags/'.length)
+            const [kind, name, notes] = git('for-each-ref',
+              '--format=%(objecttype)%00%(subject)%00%(contents:body)', context.ref).split('\0')
+            const marker = '\n\nRelease: publish'
+            if (kind !== 'tag' || !notes?.endsWith(marker)) {
+              core.info('没有明确的正式发布指令，保留草稿。')
+              return
+            }
+
+            const version = require('./package.json').version
+            const body = notes.slice(0, -marker.length).trim()
+            if (!/^v\d+\.\d+\.\d+$/.test(tag) || tag !== 'v' + version || !name || !body) {
+              throw new Error('需要匹配 package.json 的正式版标签、标题和更新说明。')
+            }
+            if (git('rev-parse', context.ref + '^{commit}') !== git('rev-parse', 'HEAD')) {
+              throw new Error('标签和本次构建的提交不一致。')
+            }
+            git('merge-base', '--is-ancestor', 'HEAD', 'origin/master')
+
+            // 草稿不能可靠地按标签查询，按仓库中的精确标签筛选，绝不改写已发布版本。
+            const { data } = await github.rest.repos.listReleases({ ...context.repo, per_page: 100 })
+            const matches = data.filter(r => r.tag_name === tag)
+            if (matches.length !== 1 || !matches[0].draft || matches[0].prerelease) {
+              throw new Error('未找到唯一对应的正式版草稿。')
+            }
+            const release = matches[0]
+            const files = new Set(release.assets.filter(a => a.state === 'uploaded' && a.size > 0).map(a => a.name))
+            const setup = 'LearnEnglish-Setup-' + version + '.exe'
+            const appImage = 'LearnEnglish-' + version + '-x86_64.AppImage'
+            for (const file of [setup, setup + '.blockmap', appImage, 'latest.yml', 'latest-linux.yml']) {
+              if (!files.has(file)) throw new Error('缺少发布文件：' + file)
+            }
+            const result = await github.rest.repos.updateRelease({
+              ...context.repo, release_id: release.id, name, body,
+              draft: false, prerelease: false, make_latest: 'true'
+            })
+            core.info('正式版已发布：' + result.data.html_url)

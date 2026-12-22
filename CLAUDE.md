@@ -11,11 +11,12 @@ LearnEnglish：Electron 划词查词 + 间隔重复背单词桌面应用（Windo
 ```bash
 pnpm dev         # 开发模式（主进程热重启 + 渲染层 HMR）
 pnpm typecheck   # 类型检查（node + web 两个 tsconfig）——改完代码必须先跑这个再谈"完成"
+pnpm test        # 使用 Electron 的 Node 运行时，测试数据与用户词库隔离
 pnpm build       # 构建
 pnpm dist        # 打包：Windows 出 NSIS，Linux 出 AppImage（输出 dist/）
 ```
 
-没有测试框架，验证靠 `pnpm typecheck` + 用户手动跑 `pnpm dev` 实测。
+自动化回归使用 `node:test`；涉及界面和系统集成时还需在目标平台实测。
 
 ## 架构大图
 
@@ -32,7 +33,7 @@ pnpm dist        # 打包：Windows 出 NSIS，Linux 出 AppImage（输出 dist/
 - **嵌套查询**（弹窗内双击单词）：`createNestedLookup` 建独立会话，渲染层以卡片追加不重置弹窗；带 `context`（原句）时走「句中释义」
 - **提示词**（prompts.ts）：用户可编辑的要求卡（设置页，存 settings）+ 程序强制追加的 `AI_DATA` JSON 输出约定拼成 system prompt。解析靠 `extractAiData`，结构化数据经 `sanitizeStructured` 清洗后落库
 - **词/句类型**判定：`isZhContent` / `isZhShort`（shared/text、prompts.ts）。词条文本被修改时必须重算类型
-- **数据库**（db.ts，better-sqlite3）：entries + review（SM-2）+ entry_chats。`upsertLookup` 按文本去重并 +1 次数
+- **数据库**（db.ts，better-sqlite3）：entries + review（FSRS，旧卡在下次正式作答时迁移）+ entry_chats。`upsertLookup` 按文本去重并 +1 次数
 
 ## 业务语义（用户定过的规则，不要"顺手优化"掉）
 
@@ -53,10 +54,11 @@ pnpm dist        # 打包：Windows 出 NSIS，Linux 出 AppImage（输出 dist/
 2. **改完必须 `pnpm typecheck`**，通过后才报告完成；实测由用户做，等用户确认（"没问题"）再提交
 3. **不主动 commit**：等用户明确说"提交"。提交信息格式沿用 git log：`feat:|fix:|docs:|chore:|refactor: 中文标题`，正文说明动机与关键行为（为什么 + 是什么），不写空话
 4. **发版流程**（用户说"发版/发布 x.y.z"时）：
-   - `npm version patch --no-git-tag-version` 升 [package.json](package.json)，同步改 README 顶部版本徽章
+   - `npm version x.y.z --no-git-tag-version` 升 [package.json](package.json)，同步改 README 顶部版本徽章
    - 提交 `chore: bump version x.y.z`
    - `git tag -a vX.Y.Z`，**说明里写全自上个 tag 以来的所有更新**（新功能/修复/文档分类列出）
-   - push master + push tag；tag 触发 CI（.github/workflows/release.yml）双平台打包并创建 **GitHub Draft Release**（electron-builder 默认 releaseType: draft），由用户手动 Publish——这是有意设计，别改成自动发布
+   - 默认只创建草稿。仅当用户明确要求公开发布正式版时，在附注标签末尾追加独立段落 `Release: publish`。标签首行是发布标题，空行后的正文是更新说明，最后的指令不会出现在发布页。
+   - push master + push tag。CI（.github/workflows/release.yml）在双平台检查、测试、打包并上传到草稿。只有带上述指令且版本、主分支归属和五个发布文件均通过校验时，才自动发布正式版。发布后核对 GitHub Latest 和两份更新清单。
 5. **文档同步**：README 有「详细使用说明」一节，改用户可感知的行为（快捷键/交互/缓存语义）要同步更新；顶部快捷键表也要加
 6. **主进程能做的不进渲染层**：结构化清洗、类型判定、落库时机都在 main；preload 只透传
 7. **渲染层禁止 `window.confirm/alert/prompt`**：Electron 的原生模态弹完后，同窗口的输入框会失去聚焦（表现：搜索框打不了字、只能重开窗口才恢复）。一律用 `window.api.confirm/alert`（当前窗口的 `Dialogs` 组件负责队列和焦点恢复）。
