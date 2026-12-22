@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { ArrowUp, BookOpen, Library, RefreshCw, Settings2, Square, Star, Volume2, X } from 'lucide-react'
 import type { AiDonePayload, LookupStartPayload } from '@shared/types'
 import type { AiChunkPayload, AiErrorPayload, NestedLookupResult } from '@shared/api'
 import { Md } from '../components/Md'
@@ -69,6 +70,7 @@ export default function App(): React.JSX.Element {
   // 嵌套卡各自的追问输入框内容（按 lookupId 分键）
   const [cardInputs, setCardInputs] = useState<Record<string, string>>({})
   const bodyRef = useRef<HTMLDivElement>(null)
+  const inputRef = useRef<HTMLInputElement>(null)
   const followEnd = useRef(true)
   const lookupIdRef = useRef<string | null>(null) // 根会话
 
@@ -90,7 +92,9 @@ export default function App(): React.JSX.Element {
         lookupIdRef.current = p.lookupId
         stopSpeech()
         prepareSpeech(p.text, 'lookup')
-        followEnd.current = !p.cachedMarkdown
+        followEnd.current = false
+        setEditTitle(false)
+        titleEditingRef.current = false
         if (bodyRef.current) bodyRef.current.scrollTop = 0
         setCardInputs({})
         setManual(false)
@@ -106,7 +110,6 @@ export default function App(): React.JSX.Element {
           return
         }
         setCapturing(false)
-        setManual(false)
         setFromCache(false)
         setItems(p.noProvider ? [] : [{ kind: 'bubble', role: 'user', content: p.text }])
         if (p.noProvider) {
@@ -200,7 +203,11 @@ export default function App(): React.JSX.Element {
     return () => offs.forEach((f) => f())
   }, [])
 
-  // 自动滚动到底部
+  useEffect(() => {
+    if (manual) inputRef.current?.focus()
+  }, [manual, session?.lookupId])
+
+  // 首答从头阅读，追问和嵌套卡跟随末尾，主动上滚后暂停跟随。
   useEffect(() => {
     const el = bodyRef.current
     if (el && followEnd.current) el.scrollTop = el.scrollHeight
@@ -216,7 +223,7 @@ export default function App(): React.JSX.Element {
           if (idx >= 0) {
             const it = xs[idx]
             if (it.kind === 'nested') void window.api.aiAbort(it.card.lookupId)
-            return xs.slice(0, idx)
+            return xs.filter((_, i) => i !== idx)
           }
           void window.api.hidePopup()
           return xs
@@ -232,10 +239,10 @@ export default function App(): React.JSX.Element {
 
   async function star(): Promise<void> {
     const id = lookupIdRef.current
-    if (!id || streaming) return
+    if (!id) return
     // toggle：划入重点 ⇄ 取消重点
     const r = await window.api.starCurrent(id)
-    setStarred(r.starred)
+    if (id === lookupIdRef.current) setStarred(r.starred)
   }
 
   /** 弹窗内双击单词 → 嵌套查询卡片 */
@@ -305,6 +312,10 @@ export default function App(): React.JSX.Element {
   async function send(): Promise<void> {
     const q = input.trim()
     if (!q || streaming) return
+    if (manual && q.length > 500) {
+      setError('单次查询最多 500 个字符')
+      return
+    }
     followEnd.current = true
     setError(null)
     // 手动查询模式：无会话/空文本时，输入即为发起查询
@@ -413,77 +424,20 @@ export default function App(): React.JSX.Element {
   return (
     <div className="flex h-full flex-col bg-zinc-950 text-zinc-100">
       {/* 标题栏（可拖动） */}
-      <header className="app-drag flex items-center gap-2 border-b border-zinc-800 bg-zinc-900/80 px-3.5 py-2.5">
-        <span className="text-base">📖</span>
-        <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-2">
-            <span
-              className={`rounded px-1.5 py-0.5 text-[10px] font-medium ${
-                badge === '中→英' || badge === '手动'
-                  ? 'bg-violet-500/15 text-violet-300'
-                  : badge === '单词'
-                    ? 'bg-teal-500/15 text-teal-300'
-                    : 'bg-amber-500/15 text-amber-300'
-              }`}
-            >
-              {badge}
-            </span>
-            {editTitle ? (
-              <input
-                autoFocus
-                value={titleVal}
-                onChange={(e) => setTitleVal(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' && !e.nativeEvent.isComposing) void saveEditTitle()
-                  else if (e.key === 'Escape') cancelEditTitle()
-                }}
-                onBlur={() => void saveEditTitle()}
-                className="app-no-drag min-w-0 flex-1 rounded-md border border-teal-500 bg-zinc-800/80 px-2 py-0.5 text-[13px] font-medium text-zinc-100 outline-none"
-              />
-            ) : (
-              <span
-                onClick={startEditTitle}
-                title="点击修正查询文本（抓取缺漏字母时用）；改完可点 🔄 重新生成"
-                className="app-no-drag min-w-0 flex-1 cursor-text truncate text-[13px] font-medium text-zinc-200 transition hover:text-teal-300"
-              >
-                {title || '查词'}
-              </span>
-            )}
-          </div>
-        </div>
-        <div className="app-no-drag flex items-center gap-0.5">
-          {!!session && !isZh && !manualMode && !!session.text && (
-            <IconBtn title="朗读" onClick={() => session && speak(session.text)}>
-              🔊
+      <header className="app-drag flex shrink-0 items-center gap-2 border-b border-zinc-800 bg-zinc-900 px-3 py-2">
+        <BookOpen size={16} className="text-teal-300" />
+        <span className="text-xs font-medium text-zinc-400">{badge}</span>
+        {fromCache && <span className="text-xs text-zinc-500">· 缓存</span>}
+        <div className="app-no-drag ml-auto flex gap-1">
+          {session?.text && !manualMode && (
+            <IconBtn title={streaming ? '停止生成' : '重新生成讲解'}
+              onClick={() => streaming ? void window.api.aiAbort(session.lookupId) : void regenerate()} busy={capturing}>
+              {streaming ? <Square size={14}/> : <RefreshCw size={16}/>}
             </IconBtn>
           )}
-          {!manualMode && session?.text && (
-            <IconBtn
-              title={starred ? '取消重点 (Ctrl+S)' : '划入重点 (Ctrl+S)'}
-              onClick={() => void star()}
-              active={starred}
-            >
-              {starred ? '⭐' : '☆'}
-            </IconBtn>
-          )}
-          {!manualMode && session?.text && (
-            <IconBtn
-              title="重新生成讲解（重新调用 AI）"
-              onClick={() => void regenerate()}
-              busy={streaming || capturing}
-            >
-              🔄
-            </IconBtn>
-          )}
-          <IconBtn title="打开主窗口" onClick={() => void window.api.openMain()}>
-            📚
-          </IconBtn>
-          <IconBtn title="设置" onClick={() => void window.api.openMain('settings')}>
-            ⚙️
-          </IconBtn>
-          <IconBtn title="关闭 (Esc)" onClick={() => void window.api.hidePopup()}>
-            ✕
-          </IconBtn>
+          <IconBtn title="生词本" onClick={() => void window.api.openMain('library')}><Library size={17}/></IconBtn>
+          <IconBtn title="设置" onClick={() => void window.api.openMain('settings')}><Settings2 size={17}/></IconBtn>
+          <IconBtn title="关闭 (Esc)" onClick={() => void window.api.hidePopup()}><X size={18}/></IconBtn>
         </div>
       </header>
 
@@ -493,18 +447,38 @@ export default function App(): React.JSX.Element {
         onScroll={({ currentTarget: el }) => {
           followEnd.current = el.scrollHeight - el.scrollTop - el.clientHeight < 32
         }}
-        className="min-h-0 flex-1 select-text space-y-3 overflow-y-auto px-3.5 py-3"
+        className="min-h-0 flex-1 select-text space-y-3 overflow-y-auto px-5 py-4 [overflow-wrap:anywhere]"
         onDoubleClick={(e) => {
           const target = e.target as HTMLElement
           if (target.closest('button, input, textarea, a')) return
           void dblClickLookup()
         }}
       >
-        {!session && <Empty text="在任意应用中选中文本，按 Alt+Q 即可查询" />}
-
-        {manualMode && items.length === 0 && (
-          <Empty text="输入要查询的单词或句子，在下方回车即可" />
+        {session?.text && !manualMode && (
+          <div className="flex items-start gap-2 pb-1">
+            {editTitle ? (
+              <input autoFocus value={titleVal} onChange={(e) => setTitleVal(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && !e.nativeEvent.isComposing) void saveEditTitle()
+                  if (e.key === 'Escape') { e.stopPropagation(); cancelEditTitle() }
+                }}
+                onBlur={() => void saveEditTitle()}
+                className="min-w-0 flex-1 rounded-md border border-teal-500 bg-zinc-900 px-2 py-1 outline-none" />
+            ) : (
+              <h1 onClick={startEditTitle} title="修正查询文本"
+                className={`word-title min-w-0 flex-1 cursor-text font-semibold leading-snug hover:text-teal-300 ${title.length > 28 ? 'text-lg' : 'text-[27px]'}`}>
+                {title}
+              </h1>
+            )}
+            {!isZh && <button className="tool" title="朗读" onClick={() => speak(session.text)}><Volume2/></button>}
+            <button className="tool" title={starred ? '取消重点 (Ctrl+S)' : '划入重点 (Ctrl+S)'}
+              onClick={() => void star()} aria-pressed={starred}>
+              <Star className={starred ? 'fill-amber-400 text-amber-400' : ''}/>
+            </button>
+          </div>
         )}
+        {!session && <Empty text="暂无查询记录" />}
+        {manualMode && !error && <Empty text="手动查询" />}
 
         {session?.noProvider && (
           <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-4 text-sm text-amber-200">
@@ -524,7 +498,7 @@ export default function App(): React.JSX.Element {
         {/* 时间线：对话气泡与嵌套查询卡片按发生顺序混排 */}
         {items.map((it, i) =>
           it.kind === 'bubble' ? (
-            it.role === 'user' ? (
+            it.role === 'user' ? i === 0 ? null : (
               <div key={i} className="flex justify-end">
                 <div className="max-w-[85%] rounded-xl rounded-br-sm bg-teal-600 px-3 py-1.5 text-[13px] text-white">
                   {it.content}
@@ -532,30 +506,19 @@ export default function App(): React.JSX.Element {
               </div>
             ) : (
               <div key={i}>
-                <div className="rounded-xl border border-zinc-800 bg-zinc-900 px-3.5 py-2.5 shadow-sm shadow-black/30">
+                <div className="pb-2">
                   <Md>{it.content}</Md>
                   {streaming && i === lastBubbleIdx && (
                     <span className="stream-cursor text-teal-400" />
                   )}
                 </div>
-                {fromCache && i === lastBubbleIdx && (
-                  <div className="mt-1.5 flex items-center justify-end gap-2 text-[11px] text-zinc-500">
-                    <span>⚡ 已用上次查询的缓存</span>
-                    <button
-                      onClick={() => void regenerate()}
-                      className="rounded px-1.5 py-0.5 text-teal-400 transition hover:bg-zinc-800"
-                    >
-                      🔄 重新生成
-                    </button>
-                  </div>
-                )}
               </div>
             )
           ) : (
             /* 嵌套查询卡片（双击单词 / 弹窗内 Alt+Q 追加） */
             <div
               key={it.card.lookupId}
-              className="rounded-xl border border-teal-500/25 bg-zinc-900/60 shadow-sm shadow-black/30"
+              className="rounded-lg border border-teal-500/25 bg-zinc-900/60"
             >
               <div className="flex items-center gap-2 border-b border-zinc-800 px-3 py-1.5">
                 <span
@@ -573,8 +536,9 @@ export default function App(): React.JSX.Element {
                 <span className="min-w-0 flex-1 truncate text-[12px] font-medium text-zinc-200">
                   {it.card.text}
                 </span>
+                {!isZhText(it.card.text) && <button className="tool" title="朗读单词" onClick={() => speak(it.card.text)}><Volume2/></button>}
                 <button
-                  title="划入重点"
+                  title={it.card.starred ? '取消重点' : '划入重点'}
                   onClick={() => {
                     void window.api.starCurrent(it.card.lookupId).then((r) => {
                       setItems((xs) => xs.map((x) =>
@@ -588,7 +552,7 @@ export default function App(): React.JSX.Element {
                     it.card.starred ? 'text-amber-400' : 'text-zinc-500'
                   }`}
                 >
-                  {it.card.starred ? '⭐' : '☆'}
+                  <Star size={15} fill={it.card.starred ? 'currentColor' : 'none'} />
                 </button>
                 <button
                   title="重新生成讲解（句中卡会结合原句上下文）"
@@ -596,7 +560,7 @@ export default function App(): React.JSX.Element {
                   disabled={it.card.streaming}
                   className="rounded px-1 py-0.5 text-[11px] text-zinc-500 transition hover:bg-zinc-800 hover:text-zinc-300 disabled:cursor-not-allowed disabled:opacity-40"
                 >
-                  🔄
+                  <RefreshCw size={15}/>
                 </button>
                 <button
                   title="收起（Esc 也可）"
@@ -610,7 +574,7 @@ export default function App(): React.JSX.Element {
                   }}
                   className="rounded px-1 py-0.5 text-[11px] text-zinc-500 transition hover:bg-zinc-800 hover:text-zinc-300"
                 >
-                  ✕
+                  <X size={16}/>
                 </button>
               </div>
               <div className="px-3.5 py-2.5">
@@ -635,19 +599,18 @@ export default function App(): React.JSX.Element {
                           </div>
                         )
                       )}
-                      {it.card.streaming &&
-                        it.card.bubbles[it.card.bubbles.length - 1]?.role === 'user' && (
+                      {it.card.streaming && it.card.bubbles.at(-1)?.role !== 'assistant' && (
                           <div className="text-xs text-zinc-500">正在讲解…</div>
                         )}
                     </div>
                     {it.card.fromCache && !it.card.streaming && (
                       <div className="mt-1 text-right text-[10px] text-zinc-600">
-                        ⚡ 缓存（点上方 🔄 按原句重新生成）
+                        已使用缓存
                       </div>
                     )}
                     {it.card.error && (
                       <div className="rounded-lg border border-red-500/30 bg-red-500/10 px-2.5 py-1.5 text-[11px] leading-5 text-red-300">
-                        ⚠️ {it.card.error}
+                        {it.card.error}
                       </div>
                     )}
                     {/* 和这个词继续交流：追问记录在该词条的追问 AI 中 */}
@@ -693,7 +656,7 @@ export default function App(): React.JSX.Element {
 
         {error && (
           <div className="rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs leading-5 text-red-300">
-            ⚠️ {error}
+            {error}
           </div>
         )}
       </div>
@@ -702,6 +665,7 @@ export default function App(): React.JSX.Element {
       <footer className="border-t border-zinc-800 bg-zinc-900 p-2.5">
         <div className="flex items-center gap-2">
           <input
+            ref={inputRef}
             value={input}
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={(e) => {
@@ -709,10 +673,10 @@ export default function App(): React.JSX.Element {
             }}
             placeholder={
               manualMode
-                ? '输入要查询的单词或句子，回车'
+                ? '查询单词或句子'
                 : streaming
                   ? '讲解中…'
-                  : '继续追问，回车发送（双击单词可插入讲解卡片）'
+                  : '继续追问…'
             }
             disabled={streaming || (!manualMode && (!session || session.noProvider))}
             className="min-w-0 flex-1 rounded-lg border border-zinc-700 bg-zinc-800/60 px-3 py-1.5 text-[13px] text-zinc-100 outline-none transition placeholder:text-zinc-500 focus:border-teal-500 focus:bg-zinc-800 disabled:opacity-50"
@@ -720,9 +684,10 @@ export default function App(): React.JSX.Element {
           <button
             onClick={() => void send()}
             disabled={streaming || !input.trim() || (!manualMode && (!session || session.noProvider))}
-            className="rounded-lg bg-teal-600 px-3 py-1.5 text-[13px] font-medium text-white transition hover:bg-teal-500 disabled:opacity-40"
+            title={manualMode ? '查询' : '发送'}
+            className="flex h-9 w-9 items-center justify-center rounded-md bg-teal-700 text-white transition hover:bg-teal-600 disabled:opacity-40"
           >
-            发送
+            <ArrowUp size={19}/>
           </button>
         </div>
       </footer>
@@ -733,7 +698,8 @@ export default function App(): React.JSX.Element {
     const id = lookupIdRef.current
     if (!id || streaming || !session) return
     setError(null)
-    followEnd.current = true
+    followEnd.current = false
+    if (bodyRef.current) bodyRef.current.scrollTop = 0
     setFromCache(false)
     setItems([{ kind: 'bubble', role: 'user', content: session.text }])
     setStreaming(true)

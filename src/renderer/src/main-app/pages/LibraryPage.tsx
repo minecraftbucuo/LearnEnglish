@@ -482,7 +482,7 @@ function EntryDetail({
                 }}
                 className="shrink-0 text-zinc-600 transition hover:text-zinc-300"
               >
-                ✕
+                <X size={14}/>
               </button>
             </div>
             {relookup.error ? (
@@ -606,7 +606,7 @@ function EntryDetail({
                     onClick={() => setPending(null)}
                     className="shrink-0 text-zinc-600 transition hover:text-zinc-300"
                   >
-                    ✕
+                    <X size={14}/>
                   </button>
                 ) : (
                   <button
@@ -617,12 +617,12 @@ function EntryDetail({
                     }}
                     className="shrink-0 text-zinc-600 transition hover:text-zinc-300"
                   >
-                    ✕
+                    <X size={14}/>
                   </button>
                 )}
               </div>
               {pending.error ? (
-                <div className="mt-1 text-[11px] leading-5 text-red-300">⚠️ {pending.error}</div>
+                <div className="mt-1 text-xs leading-5 text-red-300">{pending.error}</div>
               ) : pending.answer ? (
                 <div className="mt-1 select-text">
                   <Md>{pending.answer}</Md>

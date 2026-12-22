@@ -11,7 +11,7 @@ import type {
 import { DEFAULT_PROMPT_CARDS, PROMPT_KIND_LABELS } from '@shared/prompt-cards'
 import { fmtBytes } from '../../utils'
 import { Updates, useUpdates } from '../Updates'
-import { Volume2 } from 'lucide-react'
+import { FolderOpen, Moon, Sun, Volume2 } from 'lucide-react'
 import { speak } from '../../speech'
 
 const PRESETS: {
@@ -79,10 +79,10 @@ export function SettingsPage(): React.JSX.Element {
   }
 
   return (
-    <div className="h-full overflow-y-auto px-6 py-5">
-      <div className="mx-auto max-w-6xl">
-        <div className="mb-4 flex items-center gap-3">
-          <h1 className="text-base font-semibold text-zinc-100">设置</h1>
+    <div className="h-full overflow-y-auto px-8 py-7">
+      <div className="mx-auto max-w-4xl">
+        <div className="mb-2 flex items-center gap-3">
+          <h1 className="text-xl font-semibold text-zinc-100">设置</h1>
           {saved && (
             <span className="rounded-full bg-teal-500/15 px-2 py-0.5 text-xs text-teal-300">
               已保存 ✓
@@ -91,7 +91,7 @@ export function SettingsPage(): React.JSX.Element {
         </div>
 
         {/* 单列居中，标准设置页布局 */}
-        <div className="mx-auto max-w-3xl space-y-4">
+        <div className="divide-y divide-zinc-800">
         {/* AI 供应商 */}
         <Section
           title="AI 供应商"
@@ -160,7 +160,7 @@ export function SettingsPage(): React.JSX.Element {
             onClick={() => void window.api.openDataDir()}
             className="mt-3 rounded-lg border border-zinc-700 px-3 py-1.5 text-xs text-zinc-300 transition hover:border-teal-500 hover:text-teal-300"
           >
-            📂 打开数据文件夹
+            <FolderOpen size={15} className="mr-1 inline"/> 打开数据文件夹
           </button>
           <button
             disabled={backingUp}
@@ -181,12 +181,12 @@ export function SettingsPage(): React.JSX.Element {
         </Section>
 
         {/* 外观 */}
-        <Section title="外观" desc="黑色主题省电护眼，白色主题适合明亮环境。切换即时生效。">
+        <Section title="外观">
           <div className="flex gap-2">
             {(
               [
-                ['dark', '⬛ 黑色'],
-                ['light', '⬜ 白色']
+                ['dark', '深色'],
+                ['light', '浅色']
               ] as const
             ).map(([value, label]) => (
               <button
@@ -198,7 +198,7 @@ export function SettingsPage(): React.JSX.Element {
                     : 'border-zinc-800 bg-zinc-900 text-zinc-400 hover:border-zinc-700 hover:text-zinc-200'
                 }`}
               >
-                {label}
+                {value === 'dark' ? <Moon size={15} className="mr-2 inline"/> : <Sun size={15} className="mr-2 inline"/>}{label}
               </button>
             ))}
           </div>
@@ -328,8 +328,8 @@ function Section({
   children: React.ReactNode
 }): React.JSX.Element {
   return (
-    <section className="rounded-2xl border border-zinc-800 bg-zinc-900 p-5 shadow-sm shadow-black/30">
-      <h2 className="text-sm font-semibold text-zinc-100">{title}</h2>
+    <section className="py-5">
+      <h2 className="text-[15px] font-semibold text-zinc-100">{title}</h2>
       {desc && <p className="mb-3 mt-1 text-xs leading-5 text-zinc-500">{desc}</p>}
       <div className={desc ? '' : 'mt-3'}>{children}</div>
     </section>
@@ -377,9 +377,7 @@ function ProviderList({
   return (
     <div className="space-y-2.5">
       {providers.length === 0 && !editing && (
-        <div className="rounded-xl border border-dashed border-zinc-700 px-4 py-6 text-center text-xs text-zinc-500">
-          还没有配置。点击下方「添加供应商」，选一个预设再填入 API Key 即可。
-        </div>
+        <p className="text-sm text-zinc-400">尚未配置服务</p>
       )}
 
       {providers.map((p) => {
@@ -391,7 +389,7 @@ function ProviderList({
               active ? 'border-teal-500/50 bg-teal-500/5' : 'border-zinc-800 bg-zinc-900'
             }`}
           >
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2 [overflow-wrap:anywhere]">
               <button
                 onClick={() => activate(p.id)}
                 className={`h-4 w-4 shrink-0 rounded-full border-2 transition ${
@@ -403,7 +401,7 @@ function ProviderList({
               <span className="text-xs text-zinc-500">{p.chatModel}</span>
               {p.visionModel && (
                 <span className="rounded bg-violet-500/15 px-1.5 text-[10px] text-violet-300">
-                  👁 {p.visionModel}
+                  {p.visionModel}
                 </span>
               )}
               <div className="flex-1" />

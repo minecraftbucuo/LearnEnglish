@@ -125,7 +125,7 @@ export default function App(): React.JSX.Element {
             disabled={busy}
             className="rounded-md bg-teal-600 px-2.5 py-1 text-xs font-medium text-white hover:bg-teal-500 disabled:opacity-50"
           >
-            ✅ 识别讲解 (Enter)
+            识别讲解
           </button>
           <button
             onClick={() => {
