@@ -202,10 +202,10 @@ export function SettingsPage(): React.JSX.Element {
             每日新卡上限
             <input
               type="number"
-              min={1}
+              min={0}
               max={200}
               value={settings.dailyNew}
-              onChange={(e) => void save({ dailyNew: Math.max(1, Number(e.target.value) || 20) })}
+              onChange={(e) => void save({ dailyNew: Math.max(0, Math.min(200, Math.trunc(Number(e.target.value)))) })}
               className="w-20 rounded-lg border border-zinc-800 bg-zinc-800/60 px-2 py-1 text-sm text-zinc-100 outline-none focus:border-teal-500"
             />
           </label>

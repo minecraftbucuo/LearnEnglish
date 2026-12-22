@@ -28,7 +28,7 @@ export interface ReviewState {
   dueAt: string // ISO
   reps: number
   lapses: number
-  introducedAt: string | null // 新卡首次展示时间（计入当日新卡配额）
+  introducedAt: string | null // 首次正式作答时间
   lastReviewedAt: string | null
 }
 
@@ -51,7 +51,7 @@ export interface Entry {
 }
 
 /** 学习状态筛选：未学 / 今日新学 / 已学（仅重点词） */
-export type ReviewWordStatus = 'new' | 'today' | 'learned'
+export type ReviewWordStatus = 'new' | 'today' | 'learned' | 'due'
 
 export interface EntriesFilter {
   query?: string
@@ -69,6 +69,7 @@ export interface ReviewCard {
   entry: Entry
   state: ReviewState
   isNew: boolean
+  intervals?: Record<Rating, number> // 正式学习的下次复习间隔（分钟）
 }
 
 /** 生词本里的追问（即笔记）：一对问答，可单条删除 */
@@ -82,6 +83,8 @@ export interface EntryChat {
 
 export interface ReviewQueue {
   due: ReviewCard[]
+  dueCount: number
+  nextDue: string | null
   newCards: ReviewCard[]
   newRemaining: number // 受每日新卡上限约束后今天还能学的新卡数
 }
@@ -99,6 +102,7 @@ export interface ReviewStats {
   totalEntries: number
   starred: number
   reviewedToday: number
+  practiceToday: number
   newToday: number
   streakDays: number
   mastered: number

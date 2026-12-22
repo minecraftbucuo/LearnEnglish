@@ -13,24 +13,13 @@ import { Md } from '../../components/Md'
 
 type Phase = 'idle' | 'session' | 'done'
 
-/**
- * 会话内卡片（默默背单词式）：
- * - need：还需答对「认识」的次数，初始 1，上限 2——点「忘记」设为 2，点「模糊」设为 1，
- *   点「认识」减 1，减到 0 才算本轮过关；否则回队尾排队
- * - answered：本局是否已作答过（计划只认第一次真实作答，之后的重现不再写排期）
- * - relearn：答过「模糊/忘记」重现时显示「重学」徽章
- */
-type SessionCard = ReviewCard & { need?: number; answered?: boolean; relearn?: boolean }
-
-/** 一次已作答的记录（供"上一步"回滚队列与计数；排期撤销走主进程撤销栈） */
+type SessionCard = ReviewCard & { relearn?: boolean }
 interface AnswerRecord {
-  cardIndex: number // 作答时该卡在 queue 中的位置
+  cardIndex: number
   entryId: number
   rating: Rating
-  dbWrite: boolean // 是否写了排期（第一次真实作答且非巩固轮）
-  reappended: boolean // 是否回了一次队尾
-  mastered?: boolean // 熟记出列：回滚时取消熟记
-  cardSnapshot: SessionCard // 作答前的卡片状态（need/answered/relearn 原样）
+  mastered: boolean
+  inserted: number | null
 }
 
 export function ReviewPage({
@@ -44,278 +33,153 @@ export function ReviewPage({
   const [mode, setMode] = useState<ReviewMode>('recall')
   // 复习/巩固不写排期（学过就练，随时可练）
   const [practice, setPractice] = useState(false)
-  const [doneCount, setDoneCount] = useState<number | null>(null)
   const [queue, setQueue] = useState<SessionCard[]>([])
   const [idx, setIdx] = useState(0)
-  const [result, setResult] = useState({ answered: 0, revealed: 0 })
-  // 本局点过「模糊/忘记」的卡（数组带重复，按次记录，用于报「没记住几张」与上一步回滚）
-  const [slippedIds, setSlippedIds] = useState<number[]>([])
-  // 已作答历史（后进先出，「上一步」逐条回滚）
   const [history, setHistory] = useState<AnswerRecord[]>([])
-  // 被回滚的最近一次作答：「保持上次选择」用它原样重放；重新评分（含重放本身）即失效
-  const [redo, setRedo] = useState<{
-    cardIndex: number
-    rating: Rating
-    mastered?: boolean
-  } | null>(null)
+  const [redo, setRedo] = useState<AnswerRecord | null>(null)
   const [loading, setLoading] = useState(true)
   const [queueInfo, setQueueInfo] = useState<ReviewQueue | null>(null)
   const [stats, setStats] = useState<ReviewStats | null>(null)
-  // 会话内作答的并发防护（ref 读到的一定是最新 phase，供异步回调判断）
-  const answeringRef = useRef(false)
-  const phaseRef = useRef<Phase>('idle')
+  const busy = useRef(false)
+  const [error, setError] = useState('')
+  const version = useRef(0)
 
-  const load = useCallback(async (): Promise<void> => {
-    setLoading(true)
-    const [q, s] = await Promise.all([window.api.reviewQueue(), window.api.reviewStats()])
-    setQueueInfo(q)
-    setStats(s)
-    setLoading(false)
+  const load = useCallback(async () => {
+    const request = ++version.current
+    try {
+      const [q, s] = await Promise.all([window.api.reviewQueue(), window.api.reviewStats()])
+      if (request !== version.current) return
+      setQueueInfo(q)
+      setStats(s)
+      setError('')
+    } catch (err) {
+      setError(String(err))
+    } finally {
+      setLoading(false)
+    }
   }, [])
 
   useEffect(() => {
-    void load()
-  }, [load])
-
-  useEffect(() => {
-    phaseRef.current = phase
-  }, [phase])
-
-  // 从其他页切回来：空闲状态刷新数据；会话进行中不打断
-  useEffect(() => {
-    if (active && (phase === 'idle' || phase === 'done')) void load()
-  }, [active])
-
-  function resetSession(cards: SessionCard[]): void {
-    setQueue(cards)
-    setIdx(0)
-    setResult({ answered: 0, revealed: 0 })
-    setSlippedIds([])
-    setHistory([])
-    setRedo(null)
-  }
-
-  /** 学新词：今日额度内的新卡，第一次作答写入排期 */
-  async function startStudy(): Promise<void> {
-    const q = await window.api.reviewQueue()
-    if (!q.newCards.length) {
-      await load()
-      return
+    if (!active || phase === 'session') return
+    const refresh = () => void load()
+    refresh()
+    const timer = window.setInterval(refresh, 60_000)
+    const off = window.api.onEntriesChanged(refresh)
+    window.addEventListener('focus', refresh)
+    return () => {
+      window.clearInterval(timer)
+      window.removeEventListener('focus', refresh)
+      off()
     }
-    setMode('recall')
-    setPractice(false)
-    setDoneCount(null)
-    resetSession(q.newCards)
-    setPhase('session')
-  }
+  }, [active, phase, load])
 
-  /** 复习（= 巩固）：已学过的词再过一遍，识记或拼写形式出题；不写排期，随时可练 */
-  async function startReview(m: ReviewMode): Promise<void> {
-    const cards = (await window.api.practiceQueue()).map((c) => ({
-      ...c,
-      need: undefined,
-      answered: undefined,
-      relearn: undefined
-    }))
-    // 拼写只练「有释义的英文单词」；句子没有拼写意义，不纳入拼写队列
-    const pool =
-      m === 'spelling'
-        ? cards.filter(
-            (c) =>
-              c.entry.type === 'word' &&
-              !isZhText(c.entry.text) &&
-              !!(c.entry.structured?.definitionZh || c.entry.structured?.translation)
-          )
-        : cards
-    if (!pool.length) {
-      await window.api.alert(m === 'spelling' ? '没有可拼写的英文词条' : '暂无可练习的词条')
-      return
+  async function start(kind: 'daily' | 'new' | ReviewMode): Promise<void> {
+    if (busy.current) return
+    busy.current = true
+    try {
+      const isPractice = kind === 'recall' || kind === 'spelling'
+      let cards: ReviewCard[]
+      if (isPractice) {
+        cards = await window.api.practiceQueue()
+        if (kind === 'spelling') {
+          cards = cards.filter(({ entry: e }) => e.type === 'word' && !isZhText(e.text) &&
+            (e.structured?.definitionZh || e.structured?.translation))
+        }
+      } else {
+        const q = await window.api.reviewQueue()
+        cards = kind === 'daily' ? [...q.due, ...q.newCards] : q.newCards
+      }
+      if (!cards.length) {
+        if (isPractice) await window.api.alert(kind === 'spelling' ? '没有可拼写的英文词条' : '暂无可练习的词条')
+        await load()
+        return
+      }
+      setMode(isPractice ? kind : 'recall')
+      setPractice(isPractice)
+      setQueue(cards.slice(0, 20))
+      setIdx(0)
+      setHistory([])
+      setRedo(null)
+      setPhase('session')
+    } catch (err) {
+      await window.api.alert('无法开始本轮', String(err))
+    } finally {
+      busy.current = false
     }
-    setMode(m)
-    setPractice(true)
-    setDoneCount(null)
-    resetSession(pool)
-    setPhase('session')
   }
 
   async function handleAnswer(rating: Rating, answerMode: ReviewMode, mastered = false): Promise<void> {
     const card = queue[idx]
-    // 防重入：连点/键盘鼠标齐按只算一次；已退出本轮（如拼写过卡的定时器晚到）不再计分
-    if (!card || answeringRef.current || phaseRef.current !== 'session') return
-    answeringRef.current = true
-    setRedo(null) // 任何一次新作答（含重放）都让"保持上次选择"失效
+    if (!active || phase !== 'session' || !card || busy.current) return
+    busy.current = true
     try {
-      // 熟记：标记后退出所有复习队列，本卡出列不回队尾、不写排期
-      if (mastered) {
-        await window.api.entrySetMastered(card.entry.id, true)
-        if (phaseRef.current !== 'session') return
-        setResult((r) => ({ ...r, answered: r.answered + 1 }))
-        setHistory((hs) => [
-          ...hs,
-          {
-            cardIndex: idx,
-            entryId: card.entry.id,
-            rating,
-            dbWrite: false,
-            reappended: false,
-            mastered: true,
-            cardSnapshot: { ...card }
-          }
-        ])
-        if (idx + 1 >= queue.length) {
-          if (practice) {
-            setDoneCount(result.answered + 1)
-            setPhase('idle')
-          } else {
-            setPhase('done')
-          }
-          await load()
-        } else {
-          setIdx((i) => i + 1)
-        }
+      const entryId = card.entry.id
+      const saved = mastered
+        ? await window.api.entrySetMastered(entryId, true)
+        : await window.api.reviewAnswer(entryId, rating, answerMode, practice || !!card.relearn)
+      if (!saved) {
+        setPhase('idle')
+        await window.api.alert('词条状态已更改，请重新开始本轮。')
         return
       }
-      // 计划只认第一次真实作答（那时记忆水平是真实的）；复习轮一律不写排期
-      if (!card.answered && !practice) {
-        await window.api.reviewAnswer(card.entry.id, rating, answerMode)
+      // 一轮至多额外巩固一次，原排期仍由首次作答决定。避免尾卡原地循环。
+      const inserted = !mastered && !card.relearn && rating !== 3 && idx + 1 < queue.length
+        ? Math.min(idx + 4, queue.length) : null
+      if (inserted !== null) {
+        const next = [...queue]
+        next.splice(inserted, 0, { ...card, isNew: false, relearn: true })
+        setQueue(next)
       }
-      // 等待写库期间退出了本轮，后面不再推进
-      if (phaseRef.current !== 'session') return
-      // 还需认识次数：初始 1；认识 -1（到 0 出局）；模糊设 1；忘记设 2（上限，防无限循环）
-      const need = card.need ?? 1
-      const nextNeed = rating === 3 ? need - 1 : rating === 2 ? 1 : 2
-      const reappend = nextNeed > 0
-      setResult((r) => ({ ...r, answered: r.answered + 1 }))
-      if (rating !== 3) {
-        setSlippedIds((ids) => [...ids, card.entry.id])
-      }
-      setHistory((hs) => [
-        ...hs,
-        {
-          cardIndex: idx,
-          entryId: card.entry.id,
-          rating,
-          dbWrite: !card.answered && !practice,
-          reappended: reappend,
-          cardSnapshot: { ...card }
-        }
-      ])
-      if (reappend) {
-        setQueue((qs) => [
-          ...qs,
-          { ...card, need: nextNeed, answered: true, relearn: rating !== 3, isNew: false }
-        ])
-      }
-      // queue.length 是追加前的旧值：最后一张要重现时得把刚追加的算上，否则会话提前结束
-      if (idx + 1 >= queue.length + (reappend ? 1 : 0)) {
-        if (practice) {
-          setDoneCount(result.answered + 1)
-          setPhase('idle')
-        } else {
-          setPhase('done')
-        }
-        await load()
-      } else {
-        setIdx((i) => i + 1)
-      }
+      setHistory((h) => [...h, { cardIndex: idx, entryId, rating, inserted, mastered }])
+      setRedo(null)
+      if (idx + 1 >= queue.length) setPhase('done')
+      else setIdx(idx + 1)
+    } catch (err) {
+      await window.api.alert('作答未保存', String(err))
     } finally {
-      answeringRef.current = false
+      busy.current = false
     }
   }
 
-  /** 上一步：回滚最近一次作答——撤销排期写库、移除回队尾的副本、恢复计数与卡片状态。
-   *  点完左键后重新评分就是"前进"，所以没有前进键（跳过不评分会让新词漏写排期） */
-  function handleBack(): void {
-    // 作答写库进行中不回滚（否则可能先撤销后写入，顺序错乱）
-    if (!history.length || answeringRef.current) return
-    const h = history[history.length - 1]
-    if (h.mastered) void window.api.entrySetMastered(h.entryId, false)
-    if (h.dbWrite) void window.api.reviewUndo(h.entryId)
-    setHistory((hs) => hs.slice(0, -1))
-    // 挂起这次被撤销的作答：→（保持上次选择）可原样重放
-    setRedo({ cardIndex: h.cardIndex, rating: h.rating, mastered: h.mastered })
-    if (h.reappended) {
-      // 移除由这次作答回队尾的那份副本（从队尾往前找同词条；LIFO 回滚保证它一定还在）
-      setQueue((qs) => {
-        const qs2 = [...qs]
-        for (let i = qs2.length - 1; i > h.cardIndex; i--) {
-          if (qs2[i].entry.id === h.entryId) {
-            qs2.splice(i, 1)
-            break
-          }
-        }
-        qs2[h.cardIndex] = { ...h.cardSnapshot }
-        return qs2
-      })
-    } else {
-      setQueue((qs) => qs.map((c, i) => (i === h.cardIndex ? { ...h.cardSnapshot } : c)))
+  async function handleBack(): Promise<void> {
+    const h = history.at(-1)
+    if (!h || busy.current) return
+    busy.current = true
+    try {
+      const ok = h.mastered ? await window.api.entrySetMastered(h.entryId, false) : await window.api.reviewUndo(h.entryId)
+      if (!ok) {
+        await window.api.alert('该条记录已无法撤销。')
+        return
+      }
+      if (h.inserted !== null) setQueue((qs) => qs.filter((_, i) => i !== h.inserted))
+      setRedo(h)
+      setHistory((hs) => hs.slice(0, -1))
+      setIdx(h.cardIndex)
+      setPhase('session')
+    } catch (err) {
+      await window.api.alert('撤销失败', String(err))
+    } finally {
+      busy.current = false
     }
-    if (!h.mastered && h.rating !== 3) setSlippedIds((ids) => {
-      const i = ids.lastIndexOf(h.entryId)
-      return i < 0 ? ids : [...ids.slice(0, i), ...ids.slice(i + 1)]
-    })
-    setResult((r) => ({ ...r, answered: Math.max(0, r.answered - 1) }))
-    setIdx(h.cardIndex)
   }
 
-  /** 保持上次选择：把刚回滚的那次作答原样重放（评分/排期/熟记/队列都与原作答一致） */
   function handleForward(): void {
-    if (!redo || redo.cardIndex !== idx || answeringRef.current) return
-    void handleAnswer(redo.rating, mode, redo.mastered)
-  }
-
-  function handleReveal(): void {
-    setResult((r) => ({ ...r, revealed: r.revealed + 1 }))
+    if (redo?.cardIndex === idx) void handleAnswer(redo.rating, mode, redo.mastered)
   }
 
   if (loading) return <Centered>加载中…</Centered>
 
   if (phase === 'idle' || phase === 'done') {
-    const finished = phase === 'done'
     const newRemaining = queueInfo?.newRemaining ?? 0
+    const due = queueInfo?.dueCount ?? 0
     const learned = stats?.learned ?? 0
     return (
       <div className="flex h-full flex-col items-center justify-center gap-8 px-6">
-        {finished && (
-          <div className="text-center">
-            <div className="text-4xl">{new Set(slippedIds).size === 0 ? '🎉' : '💪'}</div>
-            <div className="mt-3 text-lg font-semibold text-zinc-100">本轮完成</div>
-            <div className="mt-1 text-sm text-zinc-500">
-              复习了 {result.answered} 张
-              {new Set(slippedIds).size > 0 && <>，没记住 {new Set(slippedIds).size} 张</>}
-              {mode === 'spelling' && result.revealed > 0 && <>，看了 {result.revealed} 次答案</>}
-            </div>
-            {history.length > 0 && (
-              <button
-                onClick={() => {
-                  handleBack()
-                  setDoneCount(null)
-                  setPhase('session')
-                }}
-                title="回到上一张重新评分（撤销刚才的评分与排期）"
-                className="mt-4 rounded-lg border border-zinc-700 px-3 py-1.5 text-xs text-zinc-400 transition hover:border-zinc-500 hover:text-zinc-100"
-              >
-                ⏪ 点错了？重评上一张
-              </button>
-            )}
-          </div>
-        )}
-        {doneCount !== null && (
-          <div className="rounded-lg bg-violet-500/10 px-4 py-2 text-xs text-violet-300">
-            刚复习完 {doneCount} 张
-            {history.length > 0 && (
-              <button
-                onClick={() => {
-                  handleBack()
-                  setDoneCount(null)
-                  setPhase('session')
-                }}
-                title="回到上一张重新评分"
-                className="ml-2 rounded border border-zinc-600 px-1.5 py-0.5 text-[11px] text-zinc-400 transition hover:border-zinc-400 hover:text-zinc-100"
-              >
-                ⏪ 重评上一张
-              </button>
-            )}
+        {error && <button className="text-red-400" onClick={() => void load()}>读取失败，重试</button>}
+        {phase === 'done' && (
+          <div className="text-center text-sm">
+            本轮完成 · {new Set(history.map((h) => h.entryId)).size} 张 · 作答 {history.length} 次
+            <button onClick={() => void handleBack()} className="ml-4 text-teal-500">重评上一张</button>
           </div>
         )}
         <div className="flex gap-4">
@@ -328,12 +192,11 @@ export function ReviewPage({
             <div className="mt-1 text-xs text-zinc-500">可学新词</div>
           </button>
           <button
-            onClick={() => onOpenWords('today')}
-            title="查看今天新学的词"
-            className="w-36 cursor-pointer rounded-2xl border border-zinc-800 bg-zinc-900 px-4 py-5 text-center shadow-sm shadow-black/30 transition hover:border-zinc-600 hover:bg-zinc-800/60"
+            onClick={() => onOpenWords('due')}
+            className="w-36 rounded-lg border border-zinc-800 bg-zinc-900 px-4 py-5 text-center"
           >
-            <div className="text-3xl font-bold text-zinc-200">{stats?.newToday ?? 0}</div>
-            <div className="mt-1 text-xs text-zinc-500">今日已学</div>
+            <div className="text-3xl font-bold text-zinc-200">{due}</div>
+            <div className="mt-1 text-xs text-zinc-500">待复习</div>
           </button>
           <button
             onClick={() => onOpenWords('learned')}
@@ -345,40 +208,17 @@ export function ReviewPage({
           </button>
         </div>
         <div className="flex flex-col items-center gap-8">
-          {/* 学习：今日额度内的新词，第一次作答写入排期；学完即止 */}
-          <div className="flex flex-col items-center gap-2">
-            <button
-              onClick={() => void startStudy()}
-              disabled={newRemaining === 0}
-              title="学今天额度内的新词"
-              className="rounded-xl bg-sky-600 px-10 py-3 text-sm font-medium text-white shadow transition hover:bg-sky-500 disabled:cursor-not-allowed disabled:opacity-40"
-            >
-              📖 学习新词{newRemaining > 0 && <span className="ml-1.5 opacity-80">{newRemaining}</span>}
-            </button>
-            {newRemaining === 0 && learned > 0 && (
-              <div className="text-xs text-zinc-500">今日单词已学完 ✅</div>
-            )}
+          <button onClick={() => void start('daily')} disabled={newRemaining + due === 0}
+            className="rounded-lg bg-teal-700 px-10 py-3 text-white disabled:opacity-50">
+            {newRemaining + due > 0 ? '开始今日学习' : '当前无待学任务'}
+          </button>
+          <div className="flex gap-4 text-sm text-zinc-300">
+            {newRemaining > 0 && <button onClick={() => void start('new')}>学习新词</button>}
+            {learned > 0 && <>
+              <button onClick={() => void start('recall')}>识记练习</button>
+              <button onClick={() => void start('spelling')}>拼写练习</button>
+            </>}
           </div>
-          {/* 复习：学过之后出现，已学的词再过一遍，不写排期，随时可练 */}
-          {learned > 0 && (
-            <div className="flex flex-col items-center gap-2.5">
-              <div className="text-xs text-zinc-500">复习</div>
-              <button
-                onClick={() => void startReview('recall')}
-                title="看单词，回忆释义"
-                className="rounded-xl bg-teal-600 px-10 py-3 text-sm font-medium text-white shadow transition hover:bg-teal-500"
-              >
-                📖 识记复习
-              </button>
-              <button
-                onClick={() => void startReview('spelling')}
-                title="看释义，默写单词"
-                className="rounded-xl bg-violet-600 px-10 py-3 text-sm font-medium text-white shadow transition hover:bg-violet-500"
-              >
-                ⌨️ 拼写复习
-              </button>
-            </div>
-          )}
         </div>
         {learned === 0 && (stats?.starred ?? 0) === 0 && (
           <div className="max-w-md text-center text-xs leading-6 text-zinc-500">
@@ -402,11 +242,7 @@ export function ReviewPage({
       canForward={!!redo && redo.cardIndex === idx}
       onForward={handleForward}
       onAnswer={handleAnswer}
-      onReveal={handleReveal}
-      onExit={() => {
-        setPhase('idle')
-        void load()
-      }}
+      onExit={() => { if (!busy.current) setPhase('idle') }}
     />
   )
 }
@@ -443,7 +279,6 @@ function ReviewSession({
   canForward,
   onForward,
   onAnswer,
-  onReveal,
   onExit
 }: {
   active: boolean
@@ -456,7 +291,6 @@ function ReviewSession({
   canForward: boolean
   onForward: () => void
   onAnswer: (rating: Rating, mode: ReviewMode, mastered?: boolean) => Promise<void>
-  onReveal: () => void
   onExit: () => void
 }): React.JSX.Element {
   const card = cards[index]
@@ -467,17 +301,14 @@ function ReviewSession({
   )
   const inputRef = useRef<HTMLInputElement>(null)
 
-  // 新卡首次展示时计入今日新卡配额（巩固轮不算）
-  useEffect(() => {
-    if (card?.isNew && !practice) void window.api.reviewIntroduced(card.entry.id)
-  }, [card, practice])
-
   const entry = card.entry
   const s = entry.structured
   const isZh = isZhText(entry.text)
   const answerText = s?.definitionZh || s?.translation || ''
   // 默默背单词式提示：例句挖空目标词
-  const blank = s?.examples?.length ? blankExample(s.examples[0].en, entry.text) : null
+  const blank = [entry.context, ...(s?.examples ?? []).map((ex) => ex.en)]
+    .filter((v): v is string => !!v && v.length < 350)
+    .map((v) => blankExample(v, entry.text)).find((v) => v.blanked)
   // 拼写只对「有释义的英文单词」生效；句子/中文词/无释义卡自动按识记翻面处理（否则无法作答会卡死）
   const spellingEligible = entry.type === 'word' && !isZh && !!answerText
   const spelling = mode === 'spelling' && spellingEligible
@@ -576,7 +407,6 @@ function ReviewSession({
   function giveUp(): void {
     if (spellingStatus !== 'typing' && spellingStatus !== 'wrong') return
     setSpellingStatus('revealed')
-    onReveal()
   }
 
   const showBack = recallLike ? flipped : spellingStatus === 'revealed'
@@ -825,6 +655,9 @@ function ReviewSession({
             >
               <span className="rounded bg-white/25 px-1.5 text-xs">{r.key}</span>
               {r.label}
+              {!practice && !card.relearn && card.intervals && (
+                <small>{intervalLabel(card.intervals[r.rating])}</small>
+              )}
             </button>
           ))}
           <button
@@ -856,6 +689,12 @@ function ReviewSession({
       )}
     </div>
   )
+}
+
+function intervalLabel(minutes: number): string {
+  if (minutes >= 1440) return Math.round(minutes / 1440) + '天'
+  if (minutes >= 60) return Math.round(minutes / 60) + '小时'
+  return minutes + '分钟'
 }
 
 function Centered({ children }: { children: React.ReactNode }): React.JSX.Element {

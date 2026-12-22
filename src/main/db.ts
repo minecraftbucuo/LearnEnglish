@@ -10,11 +10,12 @@ import type {
   Rating,
   ReviewCard,
   ReviewMode,
+  ReviewQueue,
   ReviewState,
   ReviewStats,
   StructuredData
 } from '@shared/types'
-import { dueDateFrom, schedule } from '@shared/srs'
+import { preview, schedule } from '@shared/srs'
 import { isZhContent } from '@shared/text'
 import { isSingleWord, isZhShort } from './prompts'
 
@@ -46,6 +47,7 @@ interface ReviewRow {
   lapses: number
   introduced_at: string | null
   last_reviewed_at: string | null
+  fsrs_json: string | null
 }
 
 const nowIso = (): string => new Date().toISOString()
@@ -149,6 +151,15 @@ export async function initDb(filename: string): Promise<Database.Database> {
     `)
     console.log('[db] review_state 已迁移回单轨表（拼写轨数据弃用）')
   }
+  // 保留老库的到期日和日志；只在下一次正式作答时建立 FSRS 记忆状态。
+  db.transaction(() => {
+    if (!rCols.includes('fsrs_json')) db.exec('ALTER TABLE review_state ADD COLUMN fsrs_json TEXT')
+    const logCols = db.prepare('PRAGMA table_info(review_logs)').all() as { name: string }[]
+    if (!logCols.some((c) => c.name === 'practice')) {
+      db.exec('ALTER TABLE review_logs ADD COLUMN practice INTEGER NOT NULL DEFAULT 0')
+    }
+    db.exec('CREATE INDEX IF NOT EXISTS idx_review_due ON review_state(due_at)')
+  })()
   // 老库迁移：补 markdown 缓存列
   const cols = (db.prepare('PRAGMA table_info(entries)').all() as { name: string }[]).map(
     (c) => c.name
@@ -207,7 +218,7 @@ function rowToReview(r: ReviewRow | undefined): ReviewState | null {
   }
 }
 
-function rowToEntry(r: EntryRow): Entry {
+function rowToEntry(r: EntryRow, joinedReview?: ReviewState): Entry {
   let structured: StructuredData | null = null
   if (r.structured) {
     try {
@@ -216,7 +227,7 @@ function rowToEntry(r: EntryRow): Entry {
       structured = null
     }
   }
-  const review = rowToReview(
+  const review = joinedReview ?? rowToReview(
     db.prepare('SELECT * FROM review_state WHERE entry_id = ?').get(r.id) as ReviewRow | undefined
   )
   return {
@@ -409,9 +420,12 @@ export function listEntries(filter: EntriesFilter = {}): Entry[] {
   if (reviewStatus) {
     // 按学习状态筛重点词：未学 / 今日新学 / 已学
     join = 'LEFT JOIN review_state rs ON rs.entry_id = entries.id'
-    conds.push('entries.is_starred = 1')
+    conds.push('entries.is_starred = 1 AND entries.suspended = 0 AND entries.mastered = 0')
     if (reviewStatus === 'new') {
-      conds.push('(rs.entry_id IS NULL OR (rs.reps = 0 AND rs.introduced_at IS NULL))')
+      conds.push('(rs.entry_id IS NULL OR (rs.reps = 0 AND rs.lapses = 0 AND rs.introduced_at IS NULL))')
+    } else if (reviewStatus === 'due') {
+      conds.push('(rs.reps > 0 OR rs.lapses > 0 OR rs.introduced_at IS NOT NULL) AND rs.due_at <= ?')
+      params.push(nowIso())
     } else if (reviewStatus === 'today') {
       conds.push(
         "rs.introduced_at IS NOT NULL AND date(rs.introduced_at, 'localtime') = date('now', 'localtime')"
@@ -426,7 +440,7 @@ export function listEntries(filter: EntriesFilter = {}): Entry[] {
       `SELECT entries.* FROM entries ${join} ${where} ORDER BY entries.updated_at DESC LIMIT ? OFFSET ?`
     )
     .all(...params, limit, offset) as EntryRow[]
-  return rows.map(rowToEntry)
+  return rows.map((r) => rowToEntry(r))
 }
 
 export function setStarred(id: number, starred: boolean): Entry | null {
@@ -460,151 +474,95 @@ function ensureReviewState(entryId: number): void {
   ).run(entryId, nowIso())
 }
 
-export function markIntroduced(entryId: number): void {
-  db.prepare(
-    'UPDATE review_state SET introduced_at = ? WHERE entry_id = ? AND introduced_at IS NULL'
-  ).run(nowIso(), entryId)
-}
-
-// 复习作答撤销栈：answer() 前快照该词条的排期与日志行 id，undoAnswer 按后进先出原样回滚。
-// 仅应用运行期间有效（会话状态本就在渲染层内存里，重启后一起失效）
 interface AnswerSnapshot {
-  entryId: number
-  before: {
-    ease: number
-    intervalDays: number
-    dueAt: string
-    reps: number
-    lapses: number
-    lastReviewedAt: string | null
-  }
+  before: ReviewRow
   logId: number
+  practice: boolean
 }
 const answerUndoStack: AnswerSnapshot[] = []
 const ANSWER_UNDO_LIMIT = 200
 
-export function answer(entryId: number, rating: Rating, mode: ReviewMode): ReviewState | null {
+export function answer(entryId: number, rating: Rating, mode: ReviewMode, practice = false): ReviewState | null {
   const entry = getEntryById(entryId)
-  if (!entry) return null
-  // 行缺失时兜底补建；mode 只是出题形式（识记/拼写），进度同一条，作答形式记入日志
-  db.prepare(
-    'INSERT INTO review_state (entry_id, due_at) VALUES (?, ?) ON CONFLICT(entry_id) DO NOTHING'
-  ).run(entryId, nowIso())
+  if (!entry?.isStarred || entry.mastered || entry.suspended || !entry.review) return null
   const row = db.prepare('SELECT * FROM review_state WHERE entry_id = ?').get(entryId) as ReviewRow
-  const before = {
-    ease: row.ease,
-    intervalDays: row.interval_days,
-    dueAt: row.due_at,
-    reps: row.reps,
-    lapses: row.lapses,
-    lastReviewedAt: row.last_reviewed_at
-  }
-  const prev = {
-    ease: row.ease,
-    intervalDays: row.interval_days,
-    reps: row.reps,
-    lapses: row.lapses
-  }
-  const next = schedule(prev, rating)
-  const dueAt = dueDateFrom(next.dueInMinutes).toISOString()
-  db.prepare(
-    `UPDATE review_state SET ease = ?, interval_days = ?, due_at = ?, reps = ?, lapses = ?,
-     last_reviewed_at = ? WHERE entry_id = ?`
-  ).run(next.ease, next.intervalDays, dueAt, next.reps, next.lapses, nowIso(), entryId)
-  const logInfo = db
-    .prepare(
-      `INSERT INTO review_logs (entry_id, rating, mode, interval_before, interval_after, ease_after, reviewed_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`
-    )
-    .run(entryId, rating, mode, prev.intervalDays, next.intervalDays, next.ease, nowIso())
-  answerUndoStack.push({ entryId, before, logId: Number(logInfo.lastInsertRowid) })
+  const now = new Date()
+  const iso = now.toISOString()
+  const next = practice ? null : schedule(entry.review, row.fsrs_json, rating, now)
+  const logId = db.transaction(() => {
+    if (next) {
+      db.prepare(`UPDATE review_state SET interval_days = ?, due_at = ?, reps = ?, lapses = ?,
+        last_reviewed_at = ?, introduced_at = COALESCE(introduced_at, ?), fsrs_json = ? WHERE entry_id = ?`)
+        .run(next.intervalDays, next.dueAt, next.reps, next.lapses, iso, iso, next.fsrs, entryId)
+    }
+    return db.prepare(`INSERT INTO review_logs
+      (entry_id, rating, mode, interval_before, interval_after, ease_after, reviewed_at, practice)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
+      .run(entryId, rating, mode, row.interval_days, next?.intervalDays ?? row.interval_days,
+        row.ease, iso, Number(practice)).lastInsertRowid
+  })()
+  answerUndoStack.push({ before: row, logId: Number(logId), practice })
   if (answerUndoStack.length > ANSWER_UNDO_LIMIT) answerUndoStack.shift()
-  return rowToReview(
-    db.prepare('SELECT * FROM review_state WHERE entry_id = ?').get(entryId) as ReviewRow
-  )
+  return getEntryById(entryId)?.review ?? null
 }
 
-/** 撤销该词条最近一次作答：恢复排期快照并删除对应日志（复习会话"回到上一张"用）。
- *  栈里没有该词条的快照（如重启后）返回 false */
 export function undoAnswer(entryId: number): boolean {
-  const idx = answerUndoStack.findLastIndex((s) => s.entryId === entryId)
-  if (idx < 0) return false
-  const snap = answerUndoStack.splice(idx, 1)[0]
-  db.prepare(
-    `UPDATE review_state SET ease = ?, interval_days = ?, due_at = ?, reps = ?, lapses = ?,
-     last_reviewed_at = ? WHERE entry_id = ?`
-  ).run(
-    snap.before.ease,
-    snap.before.intervalDays,
-    snap.before.dueAt,
-    snap.before.reps,
-    snap.before.lapses,
-    snap.before.lastReviewedAt,
-    entryId
-  )
-  db.prepare('DELETE FROM review_logs WHERE id = ?').run(snap.logId)
-  return true
+  const snap = answerUndoStack.at(-1)
+  if (!snap || snap.before.entry_id !== entryId) return false
+  const ok = db.transaction(() => {
+    if (!db.prepare('DELETE FROM review_logs WHERE id = ?').run(snap.logId).changes) return false
+    if (!snap.practice) {
+      db.prepare(`UPDATE review_state SET interval_days = @interval_days, due_at = @due_at,
+        reps = @reps, lapses = @lapses, last_reviewed_at = @last_reviewed_at,
+        introduced_at = @introduced_at, fsrs_json = @fsrs_json WHERE entry_id = @entry_id`)
+        .run(snap.before)
+    }
+    return true
+  })()
+  if (ok) answerUndoStack.pop()
+  return ok
 }
 
-export function getReviewQueue(dailyNew: number): {
-  due: ReviewCard[]
-  newCards: ReviewCard[]
-  newRemaining: number
-} {
-  const now = nowIso()
-  const all = db
-    .prepare(
-      `SELECT e.*, r.ease, r.interval_days, r.due_at, r.reps, r.lapses, r.introduced_at, r.last_reviewed_at
-       FROM entries e JOIN review_state r ON r.entry_id = e.id
-       WHERE e.is_starred = 1 AND e.suspended = 0 AND e.mastered = 0
-       ORDER BY RANDOM()`
-    )
-    .all() as (EntryRow & ReviewRow)[]
+const ACTIVE_CARDS = `FROM review_state r JOIN entries e ON e.id = r.entry_id
+  WHERE e.is_starred = 1 AND e.suspended = 0 AND e.mastered = 0`
+const SEEN = '(r.reps > 0 OR r.lapses > 0 OR r.introduced_at IS NOT NULL)'
+const BATCH_SIZE = 20
 
-  const toCard = (row: EntryRow & ReviewRow, isNew: boolean): ReviewCard => ({
-    entry: rowToEntry(row),
-    state: rowToReview(row)!,
-    isNew
-  })
-
-  // 到期 = 学过的卡（reps>0）到了 due_at；加上没学完的卡（reps=0 但已引入或点过「不认识」）。
-  // 后者不看 due_at：开新会话立刻入队，不让用户干等或记时间。
-  const dueAll = all
-    .filter(
-      (r) =>
-        (r.reps > 0 && r.due_at <= now) ||
-        (r.reps === 0 && (r.lapses > 0 || r.introduced_at != null))
-    )
-    .sort((a, b) => a.due_at.localeCompare(b.due_at))
-  const newPool = all.filter((r) => r.reps === 0 && !r.introduced_at)
-
-  const introducedTodayCount = all.filter((r) => {
-    if (!r.introduced_at) return false
-    return isSameLocalDay(r.introduced_at, Date.now())
-  }).length
-
-  const newQuota = Math.max(0, dailyNew - introducedTodayCount)
-  const newCards = newPool.slice(0, newQuota).map((r) => toCard(r, true))
-
+function toCard(row: EntryRow & ReviewRow, isNew: boolean, now?: Date): ReviewCard {
+  const state = rowToReview(row)!
   return {
-    due: dueAll.map((r) => toCard(r, false)),
-    newCards,
-    newRemaining: newCards.length
+    entry: rowToEntry(row, state), state, isNew,
+    intervals: now ? preview(state, row.fsrs_json, now) : undefined
   }
 }
 
-/** 复习（巩固）队列：全部已接触过的卡，随机顺序。不写排期 */
+export function getReviewQueue(dailyNew: number): ReviewQueue {
+  const now = new Date()
+  const iso = now.toISOString()
+  const counts = db.prepare(`SELECT
+    COUNT(*) FILTER (WHERE ${SEEN} AND r.due_at <= ?) AS dueCount,
+    MIN(r.due_at) FILTER (WHERE ${SEEN} AND r.due_at > ?) AS nextDue,
+    COUNT(*) FILTER (WHERE NOT ${SEEN}) AS available,
+    COUNT(*) FILTER (WHERE r.introduced_at >= ?) AS introduced
+    ${ACTIVE_CARDS}`).get(iso, iso, localDayStartIso(localDateStr(now))) as {
+      dueCount: number; nextDue: string | null; available: number; introduced: number
+    }
+  const newRemaining = Math.min(counts.available, Math.max(0, Math.trunc(dailyNew) - counts.introduced))
+  const due = db.prepare(`SELECT e.*, r.* ${ACTIVE_CARDS} AND ${SEEN} AND r.due_at <= ?
+    ORDER BY r.due_at, e.id LIMIT ?`).all(iso, BATCH_SIZE) as (EntryRow & ReviewRow)[]
+  const fresh = db.prepare(`SELECT e.*, r.* ${ACTIVE_CARDS} AND NOT ${SEEN}
+    ORDER BY e.lookup_count DESC, e.created_at DESC, e.id LIMIT ?`)
+    .all(Math.min(BATCH_SIZE, newRemaining)) as (EntryRow & ReviewRow)[]
+  return {
+    due: due.map((r) => toCard(r, false, now)), dueCount: counts.dueCount, nextDue: counts.nextDue,
+    newCards: fresh.map((r) => toCard(r, true, now)), newRemaining
+  }
+}
+
 export function getPracticeQueue(): ReviewCard[] {
-  const rows = db
-    .prepare(
-      `SELECT e.*, r.ease, r.interval_days, r.due_at, r.reps, r.lapses, r.introduced_at, r.last_reviewed_at
-       FROM entries e JOIN review_state r ON r.entry_id = e.id
-       WHERE e.is_starred = 1 AND e.suspended = 0 AND e.mastered = 0
-         AND (r.reps > 0 OR r.lapses > 0 OR r.introduced_at IS NOT NULL)
-       ORDER BY RANDOM()`
-    )
+  const rows = db.prepare(`SELECT e.*, r.* ${ACTIVE_CARDS} AND ${SEEN} ORDER BY RANDOM()`)
     .all() as (EntryRow & ReviewRow)[]
-  return rows.map((row) => ({ entry: rowToEntry(row), state: rowToReview(row)!, isNew: false }))
+  return rows.map((row) => toCard(row, false))
 }
 
 export function getReviewStats(): ReviewStats {
@@ -629,11 +587,11 @@ export function getReviewStats(): ReviewStats {
     (r) => r.introduced_at && isSameLocalDay(r.introduced_at, Date.now())
   ).length
 
-  const reviewedToday = (
-    db
-      .prepare("SELECT COUNT(DISTINCT entry_id) c FROM review_logs WHERE reviewed_at >= ?")
-      .get(new Date(new Date().setHours(0, 0, 0, 0)).toISOString()) as { c: number }
-  ).c
+  const { reviewedToday, practiceToday } = db.prepare(`SELECT
+    COUNT(DISTINCT entry_id) FILTER (WHERE practice = 0) AS reviewedToday,
+    COUNT(*) FILTER (WHERE practice = 1) AS practiceToday
+    FROM review_logs WHERE reviewed_at >= ?`)
+    .get(localDayStartIso(localDateStr(new Date()))) as { reviewedToday: number; practiceToday: number }
 
   const mastered = reviewRows.filter((r) => r.reps > 0 && r.interval_days >= 21).length
 
@@ -698,7 +656,7 @@ export function getReviewStats(): ReviewStats {
     const count = reviewRows.filter((r) => {
       if (r.reps === 0 && r.lapses === 0 && !r.introduced_at) return false // 未学的新卡不计入
       const t = new Date(r.due_at).getTime()
-      return t >= start.getTime() && t < end.getTime()
+      return (i === 0 || t >= start.getTime()) && t < end.getTime()
     }).length
     upcoming.push({ date: ds, count })
   }
@@ -707,6 +665,7 @@ export function getReviewStats(): ReviewStats {
     totalEntries,
     starred,
     reviewedToday,
+    practiceToday,
     newToday,
     streakDays: streak,
     mastered,

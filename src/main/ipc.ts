@@ -20,7 +20,6 @@ import {
   getReviewStats,
   listEntries,
   listEntryChats,
-  markIntroduced,
   setMastered,
   setSuspended,
   setStarred,
@@ -183,15 +182,18 @@ export function registerIpc(): void {
   ipcMain.handle(CH.REVIEW_PRACTICE_QUEUE, () => getPracticeQueue())
   ipcMain.handle(
     CH.REVIEW_ANSWER,
-    (_e, entryId: number, rating: Rating, mode: ReviewMode) => {
-      const result = answer(entryId, rating, mode)
+    (_e, entryId: number, rating: Rating, mode: ReviewMode, practice: boolean) => {
+      const result = answer(entryId, rating, mode, practice)
       // 学习状态变化影响生词本的状态筛选与徽标
       broadcast(CH.ENTRIES_CHANGED)
       return result
     }
   )
-  ipcMain.handle(CH.REVIEW_INTRODUCED, (_e, entryId: number) => markIntroduced(entryId))
-  ipcMain.handle(CH.REVIEW_UNDO, (_e, entryId: number) => undoAnswer(entryId))
+  ipcMain.handle(CH.REVIEW_UNDO, (_e, entryId: number) => {
+    const ok = undoAnswer(entryId)
+    if (ok) broadcast(CH.ENTRIES_CHANGED)
+    return ok
+  })
   ipcMain.handle(CH.REVIEW_STATS, () => getReviewStats())
 
   // ---- 设置 ----

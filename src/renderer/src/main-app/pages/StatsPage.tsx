@@ -20,7 +20,7 @@ export function StatsPage(): React.JSX.Element {
         <HeroCard icon="📚" value={stats.learned} label="已学单词" accent="text-teal-300" glow="from-teal-500/15" />
         <HeroCard icon="🔥" value={stats.streakDays} label="连续打卡（天）" accent="text-orange-300" glow="from-orange-500/15" />
         <HeroCard icon="🏆" value={stats.mastered} label="已掌握（≥21天）" accent="text-emerald-300" glow="from-emerald-500/15" />
-        <HeroCard icon="⚡" value={stats.reviewedToday} label="今日复习" accent="text-sky-300" glow="from-sky-500/15" />
+        <HeroCard icon="⚡" value={stats.reviewedToday} label="今日正式学习" accent="text-sky-300" glow="from-sky-500/15" />
       </div>
 
       <div className="mt-4 grid grid-cols-1 gap-4 xl:grid-cols-3">
@@ -70,8 +70,7 @@ export function StatsPage(): React.JSX.Element {
       </section>
 
       <div className="mt-5 rounded-xl bg-zinc-900 px-4 py-3 text-xs leading-6 text-zinc-500 ring-1 ring-zinc-800">
-        💡 间隔重复的原理：答得越顺，下次复习间隔拉得越长（1天 → 6天 → 15天 → 37天…）。
-        想让某条内容更快变成长期记忆，复习时如实点「忘记」比硬撑「认识」更有效。
+        今日新学 {stats.newToday} 张 · 正式学习 {stats.reviewedToday} 张（去重） · 额外练习 {stats.practiceToday} 次
       </div>
     </div>
   )

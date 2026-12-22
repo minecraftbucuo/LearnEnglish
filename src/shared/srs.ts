@@ -1,51 +1,32 @@
-// SM-2 间隔重复调度（Anki 同款简化实现）
-import type { Rating } from './types'
+import { createEmptyCard, fsrs, State, type CardInput } from 'ts-fsrs'
+import type { Rating, ReviewState } from './types'
 
-export interface ScheduleInput {
-  ease: number
-  intervalDays: number
-  reps: number
-  lapses: number
-}
-
-export interface ScheduleResult extends ScheduleInput {
-  dueInMinutes: number // < 1440 表示当天内（仅影响队列内排序，不构成等待门槛）
-}
-
-const MIN_EASE = 1.3
-const DAY_MINUTES = 1440
-
-export function schedule(prev: ScheduleInput, rating: Rating): ScheduleResult {
-  let { ease, intervalDays, reps, lapses } = prev
-  if (!Number.isFinite(ease) || ease < MIN_EASE) ease = 2.5
-
-  if (rating === 1) {
-    // 不认识：本轮队尾重现（中途退出则下次打开立即继续），连续答对次数清零，未来间隔变短
-    reps = 0
-    lapses += 1
-    intervalDays = 0
-    ease = Math.max(MIN_EASE, ease - 0.2)
-    return { ease, intervalDays, reps, lapses, dueInMinutes: 10 }
+// 旧键盘日志的 1 和 3 无法可靠区分，不重放；仅从旧排期估计初始稳定度。
+function toCard(state: ReviewState, saved: string | null, now: Date): CardInput {
+  if (saved) return JSON.parse(saved) as CardInput
+  const card = createEmptyCard(now)
+  if (!state.lastReviewedAt || !state.reps || state.intervalDays < 1) return card
+  return {
+    ...card, state: State.Review, due: state.dueAt, last_review: state.lastReviewedAt,
+    scheduled_days: state.intervalDays, stability: state.intervalDays,
+    difficulty: 5, reps: state.reps, lapses: state.lapses
   }
-
-  if (rating === 2) ease = Math.max(MIN_EASE, ease - 0.15)
-  reps += 1
-
-  let interval: number
-  if (reps === 1) {
-    interval = rating === 2 ? 0.5 : 1
-  } else if (reps === 2) {
-    interval = rating === 2 ? 3 : 6
-  } else {
-    const mult = rating === 2 ? 1.2 : ease
-    interval = Math.max(1, Math.round(intervalDays * mult))
-  }
-
-  // 上限 10 年，防溢出
-  interval = Math.min(interval, 3650)
-  return { ease, intervalDays: interval, reps, lapses, dueInMinutes: interval * DAY_MINUTES }
 }
 
-export function dueDateFrom(dueInMinutes: number, now = new Date()): Date {
-  return new Date(now.getTime() + dueInMinutes * 60_000)
+const scheduler = fsrs({ request_retention: 0.9, maximum_interval: 3650, enable_fuzz: false,
+  learning_steps: ['10m'], relearning_steps: ['10m'] })
+
+export function schedule(state: ReviewState, saved: string | null, rating: Rating, now: Date) {
+  const { card } = scheduler.next(toCard(state, saved, now), now, rating)
+  return {
+    fsrs: JSON.stringify(card), dueAt: card.due.toISOString(),
+    intervalDays: (card.due.getTime() - now.getTime()) / 86_400_000,
+    reps: state.reps + 1, lapses: state.lapses + Number(rating === 1)
+  }
+}
+
+export function preview(state: ReviewState, saved: string | null, now: Date): Record<Rating, number> {
+  const options = scheduler.repeat(toCard(state, saved, now), now)
+  const minutes = (rating: Rating) => Math.round((options[rating].card.due.getTime() - now.getTime()) / 60_000)
+  return { 1: minutes(1), 2: minutes(2), 3: minutes(3) }
 }

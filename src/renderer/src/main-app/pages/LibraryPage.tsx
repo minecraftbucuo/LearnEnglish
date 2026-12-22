@@ -158,6 +158,7 @@ export function LibraryPage({
             {(
               [
                 { key: 'new', label: '未学' },
+                { key: 'due', label: '待复习' },
                 { key: 'today', label: '今日新学' },
                 { key: 'learned', label: '已学' }
               ] as { key: ReviewWordStatus; label: string }[]
@@ -497,8 +498,9 @@ function EntryDetail({
 
         {entry.review && (
           <div className="rounded-lg bg-zinc-800/60 px-3 py-2 text-xs text-zinc-400">
-            复习：已答 {entry.review.reps} 次 · 遗忘 {entry.review.lapses} 次 · 熟练度{' '}
-            {entry.review.ease.toFixed(2)}
+            {entry.review.lastReviewedAt ? (
+              <>遗忘 {entry.review.lapses} 次 · 下次复习 {fmtDateTime(entry.review.dueAt)}</>
+            ) : '尚未正式作答'}
           </div>
         )}
 
