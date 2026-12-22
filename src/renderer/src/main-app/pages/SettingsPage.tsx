@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type {
   AppSettings,
   PromptCard,
@@ -11,8 +11,8 @@ import type {
 import { DEFAULT_PROMPT_CARDS, PROMPT_KIND_LABELS } from '@shared/prompt-cards'
 import { fmtBytes } from '../../utils'
 import { Updates, useUpdates } from '../Updates'
-import { Cloud, FolderOpen, HardDrive, Moon, Sun, Volume2 } from 'lucide-react'
-import { Choice, EditableChoice } from '../../components/Choice'
+import { Check, Cloud, FolderOpen, HardDrive, Moon, RefreshCw, Sun, Volume2 } from 'lucide-react'
+import { Choice, EditableChoice, ModelField } from '../../components/Choice'
 import { speak } from '../../speech'
 
 const PRESETS: {
@@ -101,7 +101,7 @@ export function SettingsPage(): React.JSX.Element {
         {/* AI 供应商 */}
         <Section
           title="AI 供应商"
-          desc="任何 OpenAI 兼容 API 均可。文字查询用「对话模型」，截图查询用「视觉模型」（可留空则禁用截图查询）。"
+          desc="支持 OpenAI 兼容接口。"
         >
           <ProviderList
             providers={settings.providers}
@@ -444,6 +444,7 @@ function ProviderList({
 
       {editing ? (
         <ProviderForm
+          key={editing.id}
           initial={{ disableThinking: false, ...editing }}
           onCancel={() => setEditing(null)}
           onCommit={commit}
@@ -479,19 +480,58 @@ function ProviderForm({
   onCancel: () => void
 }): React.JSX.Element {
   const [p, setP] = useState<ProviderConfig>(initial)
-  const set = (patch: Partial<ProviderConfig>): void => setP((x) => ({ ...x, ...patch }))
-  const valid = p.name.trim() && p.baseURL.trim() && p.apiKey.trim() && p.chatModel.trim()
+  const [models, setModels] = useState<string[]>([])
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState('')
+  const request = useRef(0)
+  const keyOrigin = useRef(URL.parse(initial.baseURL)?.origin)
+  const connected = !!(p.baseURL.trim() && p.apiKey.trim())
+  const valid = connected && p.name.trim() && p.chatModel.trim()
+
+  function set(patch: Partial<ProviderConfig>): void {
+    if (patch.apiKey !== undefined || patch.baseURL !== undefined) {
+      request.current++
+      setModels([])
+      setError('')
+      setLoading(false)
+    }
+    // 允许新表单先填密钥再逐字输入地址，已有密钥则不带到不同站点。
+    if (patch.apiKey !== undefined) keyOrigin.current = URL.parse(p.baseURL)?.origin
+    if (patch.baseURL !== undefined && keyOrigin.current && keyOrigin.current !== URL.parse(patch.baseURL)?.origin) {
+      patch.apiKey = ''
+      keyOrigin.current = undefined
+    }
+    setP((x) => ({ ...x, ...patch }))
+  }
+
+  async function fetchModels(): Promise<void> {
+    if (!connected || loading) return
+    const token = ++request.current
+    setLoading(true)
+    setError('')
+    try {
+      const result = await window.api.providerModels({ baseURL: p.baseURL, apiKey: p.apiKey })
+      if (request.current !== token) return
+      if (result.ok) setModels(result.models)
+      else setError(result.message)
+    } catch {
+      if (request.current === token) setError('获取模型失败，请重试或手动填写。')
+    } finally {
+      if (request.current === token) setLoading(false)
+    }
+  }
 
   return (
-    <div className="space-y-3 rounded-xl border border-teal-500/40 bg-teal-500/5 p-4">
+    <div className="space-y-4 rounded-lg border border-zinc-700 bg-zinc-900 p-4">
       <div className="flex flex-wrap gap-1.5">
         {PRESETS.map((pre) => (
           <button
             key={pre.name}
             onClick={() =>
-              set({ name: pre.name, baseURL: pre.baseURL, chatModel: pre.chatModel, visionModel: pre.visionModel })
+              set({ disableThinking: false, ...pre })
             }
-            className="rounded-full border border-zinc-700 bg-zinc-900 px-2.5 py-1 text-xs text-zinc-300 transition hover:border-teal-500 hover:text-teal-300"
+            aria-pressed={pre.baseURL === p.baseURL}
+            className="rounded-md border border-zinc-700 px-2.5 py-1 text-xs text-zinc-300 transition hover:border-teal-500 hover:text-teal-300 aria-pressed:border-teal-600 aria-pressed:bg-teal-500/10 aria-pressed:text-teal-300"
           >
             {pre.name}
           </button>
@@ -515,30 +555,31 @@ function ProviderForm({
             placeholder="sk-…"
           />
         </Field>
-        <Field label="Base URL">
-          <input
-            value={p.baseURL}
-            onChange={(e) => set({ baseURL: e.target.value })}
-            className={inputCls}
-            placeholder="https://…/v4"
-          />
-        </Field>
-        <Field label="对话模型（查词）">
-          <input
-            value={p.chatModel}
-            onChange={(e) => set({ chatModel: e.target.value })}
-            className={inputCls}
-            placeholder="glm-4-flash"
-          />
-        </Field>
-        <Field label="视觉模型（截图查询，可留空）">
-          <input
-            value={p.visionModel ?? ''}
-            onChange={(e) => set({ visionModel: e.target.value })}
-            className={inputCls}
-            placeholder="glm-4v-flash"
-          />
-        </Field>
+        <div className="col-span-2 flex items-end gap-3">
+          <div className="min-w-0 flex-1">
+            <Field label="Base URL">
+              <input
+                value={p.baseURL}
+                onChange={(e) => set({ baseURL: e.target.value })}
+                onBlur={() => { if (p.apiKey) keyOrigin.current = URL.parse(p.baseURL)?.origin }}
+                className={inputCls}
+                placeholder="https://…/v1"
+                spellCheck={false}
+              />
+            </Field>
+          </div>
+          <button disabled={!connected || loading} onClick={() => void fetchModels()}
+            className="flex h-9 min-w-28 items-center justify-center gap-2 rounded-md border border-teal-600/50 bg-teal-500/10 px-3 text-[13px] font-medium text-teal-300 transition enabled:hover:bg-teal-500/20 disabled:opacity-50">
+            <RefreshCw size={14} className={loading ? 'animate-spin' : ''} />
+            {loading ? '获取中…' : models.length ? '刷新模型' : '获取模型'}
+          </button>
+        </div>
+        {(error || models.length > 0) && <div role="status" className="col-span-2 flex items-center gap-1.5 text-xs text-teal-300">
+          {error ? <span className="text-red-400">{error}</span> : <><Check size={14} />已获取 {models.length} 个模型</>}
+        </div>}
+        <ModelField label="对话模型（查词）" models={models} value={p.chatModel} onChange={(chatModel) => set({ chatModel })} />
+        <ModelField label="视觉模型（截图查询，可留空）" models={models} value={p.visionModel ?? ''}
+          onChange={(visionModel) => set({ visionModel })} />
       </div>
       <label className="flex items-center gap-2 text-xs text-zinc-300">
         <input
@@ -547,7 +588,7 @@ function ProviderForm({
           onChange={(e) => set({ disableThinking: e.target.checked })}
           className="h-4 w-4 accent-teal-500"
         />
-        禁用深度思考（火山方舟 doubao-seed / 智谱 glm-4.5+ 等思考型模型建议开启，首字延迟可从 ~9s 降到 ~1s；不支持该参数的服务商会自动回退）
+        禁用深度思考
       </label>
       <div className="flex justify-end gap-2">
         <button
@@ -558,7 +599,8 @@ function ProviderForm({
         </button>
         <button
           disabled={!valid}
-          onClick={() => onCommit(p)}
+          onClick={() => onCommit({ ...p, name: p.name.trim(), baseURL: p.baseURL.trim(), apiKey: p.apiKey.trim(),
+            chatModel: p.chatModel.trim(), visionModel: p.visionModel?.trim() })}
           className="rounded-lg bg-teal-600 px-4 py-1.5 text-xs font-medium text-white hover:bg-teal-500 disabled:opacity-40"
         >
           保存

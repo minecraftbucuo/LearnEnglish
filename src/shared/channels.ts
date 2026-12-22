@@ -47,6 +47,7 @@ export const CH = {
   SETTINGS_GET: 'settings:get',
   SETTINGS_SET: 'settings:set',
   PROVIDER_TEST: 'provider:test',
+  PROVIDER_MODELS: 'provider:models',
   STORAGE_INFO: 'storage:info',
   STORAGE_BACKUP: 'storage:backup',
   UPDATE_STATUS: 'update:status',

@@ -6,6 +6,8 @@ import type {
   Entry,
   EntryChat,
   LookupStartPayload,
+  ModelListResult,
+  ProviderConnection,
   ProviderConfig,
   ProviderTestResult,
   Rating,
@@ -140,6 +142,7 @@ export interface Api {
   settingsGet(): Promise<AppSettings>
   settingsSet(patch: Partial<AppSettings>): Promise<AppSettings>
   providerTest(p: ProviderConfig, useVision?: boolean): Promise<ProviderTestResult>
+  providerModels(connection: ProviderConnection): Promise<ModelListResult>
   storageInfo(): Promise<StorageInfo>
   backupDb(): Promise<string>
   speechVoices(): Promise<string[]>

@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { streamChat } from '../src/main/ai'
+import { listProviderModels, streamChat } from '../src/main/ai'
 
 const opts = {
   model: 'mock', messages: [],
@@ -14,6 +14,41 @@ async function collect(): Promise<string> {
 }
 
 const line = 'data: {"choices":[{"delta":{"content":"测试"}}]}\n'
+
+const connection = { baseURL: ' https://example.invalid/service/v1/// ', apiKey: ' mock-key ' }
+
+test('按当前供应商的地址获取模型，去重、保留完整模型 ID，兼容网关列表', async (t) => {
+  const bodies = [
+    { data: [{ id: 'vendor/chat' }, { id: 'a' }, null, { id: 'a ' }, { id: 1 }, { id: '' }] },
+    { models: [{ name: 'a' }, { name: 'vendor/chat' }] }, ['vendor/chat', 'a']
+  ]
+  const get = t.mock.method(globalThis, 'fetch', async (url: URL, init: RequestInit) => {
+    assert.equal(url.href, 'https://example.invalid/service/v1/models')
+    assert.equal(init.method ?? 'GET', 'GET')
+    assert.equal(new Headers(init.headers).get('authorization'), 'Bearer mock-key')
+    assert.equal(init.redirect, 'manual')
+    return Response.json(bodies.shift())
+  })
+  while (bodies.length) {
+    assert.deepEqual(await listProviderModels(connection), { ok: true, models: ['a', 'vendor/chat'] })
+  }
+  for (const baseURL of ['file:///api', 'https://user@example.invalid/api', 'not a URL']) {
+    assert.equal((await listProviderModels({ ...connection, baseURL })).ok, false)
+  }
+  assert.equal(get.mock.callCount(), 3)
+})
+
+test('模型列表请求失败时给出可用提示，不透传服务端返回的凭据', async (t) => {
+  const responses = [new Response('mock-key', { status: 401 }), new Response('', { status: 404 }),
+    new Response('<html>mock-key</html>'), Response.json({ data: [] }), new Response('', { status: 307 })]
+  t.mock.method(globalThis, 'fetch', async () => responses.shift())
+  for (const pattern of [/权限/, /不支持/, /JSON/, /未获取/, /重定向/]) {
+    const result = await listProviderModels(connection)
+    assert.equal(result.ok, false)
+    assert.match(result.message, pattern)
+    assert.doesNotMatch(result.message, /mock-key/)
+  }
+})
 
 test('流式回答能跨 UTF-8 字符分块拼接，兼容末尾没有换行', async (t) => {
   t.mock.method(globalThis, 'fetch', async () => new Response(new ReadableStream({

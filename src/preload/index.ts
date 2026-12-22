@@ -61,6 +61,7 @@ const api: Api = {
   settingsGet: () => ipcRenderer.invoke(CH.SETTINGS_GET),
   settingsSet: (patch) => ipcRenderer.invoke(CH.SETTINGS_SET, patch),
   providerTest: (p, useVision = false) => ipcRenderer.invoke(CH.PROVIDER_TEST, p, useVision),
+  providerModels: (connection) => ipcRenderer.invoke(CH.PROVIDER_MODELS, connection),
   storageInfo: () => ipcRenderer.invoke(CH.STORAGE_INFO),
   backupDb: () => ipcRenderer.invoke(CH.STORAGE_BACKUP),
   speechVoices: () => ipcRenderer.invoke(CH.SPEECH_VOICES),

@@ -203,6 +203,9 @@ export interface ProviderTestResult {
   latencyMs?: number
 }
 
+export type ProviderConnection = Pick<ProviderConfig, 'baseURL' | 'apiKey'>
+export type ModelListResult = { ok: true; models: string[] } | { ok: false; message: string }
+
 /** 本机数据占用情况 */
 export interface StorageInfo {
   dataDir: string

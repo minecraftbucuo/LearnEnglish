@@ -1,5 +1,5 @@
 // OpenAI 兼容 Chat Completions 客户端（SSE 流式）
-import type { ProviderConfig } from '@shared/types'
+import type { ModelListResult, ProviderConfig, ProviderConnection } from '@shared/types'
 
 export type ChatContentPart =
   | { type: 'text'; text: string }
@@ -20,6 +20,46 @@ export interface StreamOptions {
 
 function trimBaseURL(baseURL: string): string {
   return baseURL.replace(/\/+$/, '')
+}
+
+/** 仅请求用户给定的接口，不跟随重定向，也不把上游的原始错误或凭据返回界面。 */
+export async function listProviderModels({ baseURL, apiKey }: ProviderConnection): Promise<ModelListResult> {
+  const fail = (message: string): ModelListResult => ({ ok: false, message })
+  if (!apiKey.trim()) return fail('请填写 API Key。')
+  const url = URL.parse(baseURL.trim())
+  if (!url || !['https:', 'http:'].includes(url.protocol) || url.username || url.password || url.search || url.hash) {
+    return fail('请填写不含账号、参数和片段的 HTTP 或 HTTPS 接口地址。')
+  }
+  url.pathname = trimBaseURL(url.pathname) + '/models'
+  const signal = AbortSignal.timeout(12_000)
+  try {
+    const res = await fetch(url, {
+      headers: { Accept: 'application/json', Authorization: `Bearer ${apiKey.trim()}` },
+      redirect: 'manual', signal
+    })
+    if (!res.ok) {
+      void res.body?.cancel().catch(() => {})
+      if (res.status === 401 || res.status === 403) return fail('无法访问模型列表，请检查 API Key 和权限。')
+      if (res.status === 404 || res.status === 405) return fail('接口地址不正确或服务不支持 /models，可手动填写。')
+      if (res.status === 429) return fail('请求过于频繁，请稍后重试。')
+      if (res.status >= 300 && res.status < 400) return fail('接口发生重定向，请直接填写目标地址。')
+      return fail(`获取模型失败（HTTP ${res.status}），请稍后重试。`)
+    }
+    const json = await res.json() as { data?: unknown; models?: unknown } | null
+    const rows: unknown = Array.isArray(json) ? json : json?.data ?? json?.models
+    if (!Array.isArray(rows)) return fail('无法识别返回的模型列表，可手动填写。')
+    const ids = new Set<string>()
+    for (const item of rows) {
+      const id = typeof item === 'string' ? item : item?.id ?? item?.name
+      if (typeof id === 'string' && id.trim()) ids.add(id.trim())
+    }
+    if (!ids.size) return fail('未获取到可用模型，可手动填写。')
+    return { ok: true, models: Array.from(ids).sort() }
+  } catch (error) {
+    if (signal.aborted) return fail('获取模型超时，请重试。')
+    if (error instanceof SyntaxError) return fail('接口未返回有效的 JSON，请检查 Base URL。')
+    return fail('无法连接服务，请检查网络和 Base URL。')
+  }
 }
 
 function buildBody(opts: StreamOptions, withThinking: boolean): string {

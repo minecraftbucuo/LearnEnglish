@@ -1,6 +1,8 @@
+import { useRef } from 'react'
 import { Select } from '@base-ui/react/select'
 import { Autocomplete } from '@base-ui/react/autocomplete'
-import { Check, ChevronDown, type LucideIcon } from 'lucide-react'
+import { Combobox } from '@base-ui/react/combobox'
+import { Check, ChevronDown, Search, type LucideIcon } from 'lucide-react'
 
 type Option<T> = { value: T; label: string; icon?: LucideIcon }
 
@@ -41,6 +43,54 @@ export function Choice<T extends string>({
         </Select.Positioner>
       </Select.Portal>
     </Select.Root>
+  )
+}
+
+// 搜索和手动输入分开：查看候选或按 Esc 退出不会改掉原先的模型 ID。
+export function ModelField({ label, value, models, onChange }: {
+  label: string
+  value: string
+  models: string[]
+  onChange: (id: string) => void
+}): React.JSX.Element {
+  const anchor = useRef<HTMLDivElement>(null)
+  return (
+    <div className="min-w-0">
+      <span className="mb-1 block text-xs text-zinc-500">{label}</span>
+      <div ref={anchor} className="choice-trigger w-full">
+        <input className="min-w-0 flex-1 outline-none placeholder:text-zinc-600" value={value}
+          aria-label={label} placeholder="模型 ID" spellCheck={false} onChange={(e) => onChange(e.target.value)} />
+        {models.length > 0 && (
+          <Combobox.Root items={models} autoHighlight value={value || null}
+            onValueChange={(v) => { if (v !== null) onChange(v) }}>
+            <Combobox.Trigger title={'选择' + label} aria-label={'选择' + label} className="model-trigger">
+              <ChevronDown className="choice-arrow" size={16} />
+            </Combobox.Trigger>
+            <Combobox.Portal>
+              <Combobox.Positioner className="choice-position" anchor={anchor} sideOffset={6} collisionPadding={10}>
+                <Combobox.Popup className="choice-menu model-menu">
+                  <div className="flex items-center gap-2 border-b border-zinc-800 px-3 text-zinc-400">
+                    <Search size={15} />
+                    <Combobox.Input className="h-10 min-w-0 flex-1 text-sm text-zinc-100 outline-none"
+                      placeholder="搜索模型" aria-label="搜索模型" spellCheck={false} />
+                    <span className="text-xs tabular-nums">共 {models.length} 个</span>
+                  </div>
+                  <Combobox.Empty className="px-3 text-sm text-zinc-500 not-empty:pt-3">没有匹配的模型</Combobox.Empty>
+                  <Combobox.List className="choice-list" aria-label={label}>
+                    {(id: string) => (
+                      <Combobox.Item key={id} value={id} className="choice-item">
+                        <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{id}</span>
+                        <Combobox.ItemIndicator><Check size={15} strokeWidth={2.5}/></Combobox.ItemIndicator>
+                      </Combobox.Item>
+                    )}
+                  </Combobox.List>
+                </Combobox.Popup>
+              </Combobox.Positioner>
+            </Combobox.Portal>
+          </Combobox.Root>
+        )}
+      </div>
+    </div>
   )
 }
 

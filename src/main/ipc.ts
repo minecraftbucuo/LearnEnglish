@@ -3,6 +3,7 @@ import { CH } from '@shared/channels'
 import type {
   AppSettings,
   EntriesFilter,
+  ProviderConnection,
   ProviderConfig,
   Rating,
   ReviewMode
@@ -28,7 +29,7 @@ import {
   updateEntryText
 } from './db'
 import { getActiveProvider, getSettings, setSettings } from './settings'
-import { streamChat, testProvider, type ChatMessage } from './ai'
+import { listProviderModels, streamChat, testProvider, type ChatMessage } from './ai'
 import { getStorageInfo } from './storage'
 import { desktopVoices, stopSpeechWorker, synthesize } from './speech'
 
@@ -225,6 +226,7 @@ export function registerIpc(): void {
   ipcMain.handle(CH.PROVIDER_TEST, (_e, provider: ProviderConfig, useVision: boolean) =>
     testProvider(provider, useVision)
   )
+  ipcMain.handle(CH.PROVIDER_MODELS, (_e, connection: ProviderConnection) => listProviderModels(connection))
   ipcMain.handle(CH.STORAGE_INFO, () => getStorageInfo())
   ipcMain.handle(CH.STORAGE_BACKUP, async () => {
     const file = await backupDb()

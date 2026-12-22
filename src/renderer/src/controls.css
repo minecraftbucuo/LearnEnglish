@@ -72,6 +72,17 @@
 }
 .choice-item[data-selected] .choice-icon { color: inherit; }
 .choice-item[data-selected][data-highlighted] { background: color-mix(in srgb, var(--accent) 17%, transparent); }
+.model-trigger {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 24px;
+  margin-right: -9px;
+  border-left: 1px solid var(--color-zinc-700);
+}
+.model-trigger:hover .choice-arrow { color: var(--accent); }
+.model-menu { width: var(--anchor-width); }
+.model-menu .choice-list { max-height: min(245px, calc(var(--available-height) - 44px)); }
 
 .settings input[type='checkbox'] {
   appearance: none;
