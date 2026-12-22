@@ -6,8 +6,10 @@ import type {
   PromptKindKey,
   ProviderConfig,
   ProviderTestResult,
-  StorageInfo
+  StorageInfo,
+  ThinkingMode
 } from '@shared/types'
+import { thinkingMode, thinkingPlan } from '@shared/thinking'
 import { DEFAULT_PROMPT_CARDS, PROMPT_KIND_LABELS } from '@shared/prompt-cards'
 import { fmtBytes } from '../../utils'
 import { chooseTheme, useTheme } from '../../motion'
@@ -21,7 +23,6 @@ const PRESETS: {
   baseURL: string
   chatModel: string
   visionModel: string
-  disableThinking?: boolean
 }[] = [
   {
     name: '智谱 GLM',
@@ -33,8 +34,7 @@ const PRESETS: {
     name: '火山方舟',
     baseURL: 'https://ark.cn-beijing.volces.com/api/v3',
     chatModel: 'doubao-seed-2.0-mini',
-    visionModel: '',
-    disableThinking: true
+    visionModel: ''
   },
   {
     name: 'DeepSeek',
@@ -53,6 +53,30 @@ const PRESETS: {
     baseURL: 'https://api.openai.com/v1',
     chatModel: 'gpt-6-astra',
     visionModel: 'gpt-6-astra'
+  },
+  {
+    name: '阿里云百炼',
+    baseURL: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
+    chatModel: 'qwen-plus',
+    visionModel: ''
+  },
+  {
+    name: '硅基流动',
+    baseURL: 'https://api.siliconflow.cn/v1',
+    chatModel: '',
+    visionModel: ''
+  },
+  {
+    name: 'OpenRouter',
+    baseURL: 'https://openrouter.ai/api/v1',
+    chatModel: '',
+    visionModel: ''
+  },
+  {
+    name: 'Gemini',
+    baseURL: 'https://generativelanguage.googleapis.com/v1beta/openai',
+    chatModel: '',
+    visionModel: ''
   }
 ]
 
@@ -369,6 +393,12 @@ function ProviderList({
     const next = exists ? providers.map((x) => (x.id === p.id ? p : x)) : [...providers, p]
     const nextActive = activeId || (next.length ? next[0].id : '')
     onChange(next, nextActive)
+    setTestResult((old) => {
+      const copy = { ...old }
+      delete copy[p.id]
+      delete copy[`${p.id}_v`]
+      return copy
+    })
     setEditing(null)
   }
 
@@ -389,8 +419,8 @@ function ProviderList({
   async function test(p: ProviderConfig, useVision: boolean): Promise<void> {
     const key = p.id + (useVision ? '_v' : '')
     setTestResult((m) => ({ ...m, [key]: { ok: true, message: '测试中…' } }))
-    const r = await window.api.providerTest(p, useVision)
-    setTestResult((m) => ({ ...m, [key]: r }))
+    const result = await window.api.providerTest(p, useVision)
+    setTestResult((m) => m[key] ? { ...m, [key]: result } : m)
   }
 
   return (
@@ -434,7 +464,7 @@ function ProviderList({
             {(testResult[p.id] || testResult[`${p.id}_v`]) && (
               <div
                 className={`mt-2 rounded-md px-2.5 py-1 text-xs ${
-                  (testResult[p.id] ?? testResult[`${p.id}_v`]).ok
+                  testResult[p.id]?.ok !== false && testResult[`${p.id}_v`]?.ok !== false
                     ? 'bg-teal-500/10 text-teal-300'
                     : 'bg-red-500/10 text-red-300'
                 }`}
@@ -450,7 +480,7 @@ function ProviderList({
       {editing ? (
         <ProviderForm
           key={editing.id}
-          initial={{ disableThinking: false, ...editing }}
+          initial={editing}
           onCancel={() => setEditing(null)}
           onCommit={commit}
         />
@@ -471,6 +501,36 @@ function ProviderList({
           ＋ 添加供应商
         </button>
       )}
+    </div>
+  )
+}
+
+const THINKING_OPTIONS: { value: ThinkingMode; label: string }[] = [
+  { value: 'auto', label: '智能适配 · 优先快速回答' },
+  { value: 'default', label: '跟随服务默认' },
+  { value: 'thinking', label: '关闭 · thinking.type' },
+  { value: 'enable_thinking', label: '关闭 · enable_thinking' },
+  { value: 'reasoning_effort', label: '关闭 · reasoning_effort' },
+  { value: 'low', label: '低强度 · reasoning_effort' },
+  { value: 'reasoning', label: '关闭 · reasoning.effort' }
+]
+
+function ThinkingPreview({ provider, model, label }: {
+  provider: ProviderConfig
+  model: string
+  label: string
+}): React.JSX.Element | null {
+  if (!model.trim()) return null
+  const { format, params, host } = thinkingPlan(provider, model)
+  const auto = thinkingMode(provider) === 'auto'
+  const text = format === 'default' ? '服务默认' : format === 'low' || format === 'routerLow' ? '低强度' : '请求关闭'
+  return (
+    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-zinc-400">
+      <span>{label} · {host || '自定义接口'}</span>
+      <span className={format === 'default' ? 'text-zinc-500' : 'text-teal-300'}>{text}</span>
+      <code className="select-text break-all text-[11px] text-zinc-500">
+        {format === 'default' ? auto ? '未匹配规则，不附加参数' : '不附加参数' : JSON.stringify(params)}
+      </code>
     </div>
   )
 }
@@ -532,9 +592,7 @@ function ProviderForm({
         {PRESETS.map((pre) => (
           <button
             key={pre.name}
-            onClick={() =>
-              set({ disableThinking: false, ...pre })
-            }
+            onClick={() => set({ thinkingMode: 'auto', ...pre })}
             aria-pressed={pre.baseURL === p.baseURL}
             className="rounded-md border border-zinc-700 px-2.5 py-1 text-xs text-zinc-300 transition hover:border-teal-500 hover:text-teal-300 aria-pressed:border-teal-600 aria-pressed:bg-teal-500/10 aria-pressed:text-teal-300"
           >
@@ -586,15 +644,17 @@ function ProviderForm({
         <ModelField label="视觉模型（截图查询，可留空）" models={models} value={p.visionModel ?? ''}
           onChange={(visionModel) => set({ visionModel })} />
       </div>
-      <label className="flex items-center gap-2 text-xs text-zinc-300">
-        <input
-          type="checkbox"
-          checked={!!p.disableThinking}
-          onChange={(e) => set({ disableThinking: e.target.checked })}
-          className="h-4 w-4 accent-teal-500"
-        />
-        禁用深度思考
-      </label>
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-zinc-800 pt-3">
+        <div className="space-y-1">
+          <span className="block text-xs text-zinc-500">深度思考</span>
+          <Choice<ThinkingMode> label="深度思考" className="w-60" value={thinkingMode(p)}
+            options={THINKING_OPTIONS} onChange={(thinkingMode) => set({ thinkingMode })} />
+        </div>
+        <div className="min-w-0 grow space-y-1.5" aria-live="polite">
+          <ThinkingPreview provider={p} model={p.chatModel} label="对话" />
+          <ThinkingPreview provider={p} model={p.visionModel ?? ''} label="视觉" />
+        </div>
+      </div>
       <div className="flex justify-end gap-2">
         <button
           onClick={onCancel}

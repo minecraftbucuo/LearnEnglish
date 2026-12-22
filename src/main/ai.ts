@@ -1,5 +1,6 @@
 // OpenAI 兼容 Chat Completions 客户端（SSE 流式）
 import type { ModelListResult, ProviderConfig, ProviderConnection } from '@shared/types'
+import { thinkingPlan } from '@shared/thinking'
 
 export type ChatContentPart =
   | { type: 'text'; text: string }
@@ -62,53 +63,65 @@ export async function listProviderModels({ baseURL, apiKey }: ProviderConnection
   }
 }
 
-function buildBody(opts: StreamOptions, withThinking: boolean): string {
-  const body: Record<string, unknown> = {
-    model: opts.model,
-    messages: opts.messages,
-    stream: true,
-    temperature: opts.temperature ?? 0.2
+// 只有明确拒绝请求字段才回退，不能把模型名、历史消息里的 thinking 误当成参数错误。
+function rejectsParameter(text: string, field: string): boolean {
+  let message = text
+  try {
+    const json = JSON.parse(text)
+    const err = json?.error ?? json
+    if (err?.param && typeof err.param === 'string') return err.param.split('.')[0] === field
+    if (Array.isArray(err?.detail)) {
+      return err.detail.some((item: { loc?: string[] }) => item?.loc?.[0] === 'body' && item.loc[1] === field)
+    }
+    message = [err?.message, err?.detail, typeof err === 'string' && err].join(' ')
+  } catch { /* 有些网关只返回纯文本 */ }
+  return new RegExp(`(?:^|[^a-z0-9_/-])${field}(?:$|[^a-z0-9_/-])`, 'i').test(message) &&
+    /unsupported|not (?:supported|allowed|permitted)|does not support|unknown|unexpected|unrecognized|invalid (?:parameter|value|field)|extra inputs|only supports|must be|不支持|不允许|无效|非法|未知参数|只能为|不能关闭/i.test(message)
+}
+
+interface ChatRequest {
+  provider: ProviderConfig
+  model: string
+  messages: ChatMessage[]
+  signal: AbortSignal
+  temperature: number
+  stream?: boolean
+  maxTokens?: number
+}
+
+async function postChat({ provider, model, messages, signal, temperature, stream, maxTokens }: ChatRequest) {
+  const plan = thinkingPlan(provider, model)
+  const common = {
+    model, messages,
+    ...(stream ? { stream: true } : {}),
+    ...(plan.fixedTemperature ? {} : { temperature }),
+    ...(maxTokens === undefined ? {} : { [plan.tokenField]: maxTokens })
   }
-  if (withThinking && opts.provider.disableThinking) {
-    // 火山方舟 / 智谱：关闭深度思考，大幅降低首字延迟
-    body.thinking = { type: 'disabled' }
+  const send = (params: object) => fetch(`${trimBaseURL(provider.baseURL)}/chat/completions`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${provider.apiKey}` },
+    body: JSON.stringify({ ...common, ...params }), signal
+  })
+  const field = Object.keys(plan.params)[0]
+  const res = await send(plan.params)
+  if (field && (res.status === 400 || res.status === 422)) {
+    const error = await res.text()
+    if (rejectsParameter(error, field)) {
+      signal.throwIfAborted()
+      console.log(`[ai] 服务拒绝 ${field}，改用服务默认参数重试`)
+      return { res: await send({}), fallback: true }
+    }
+    return { res: new Response(error, { status: res.status }), fallback: false }
   }
-  return JSON.stringify(body)
+  return { res, fallback: false }
 }
 
 /** 流式对话，逐段 yield 增量文本 */
 export async function* streamChat(opts: StreamOptions): AsyncGenerator<string> {
-  const url = `${trimBaseURL(opts.provider.baseURL)}/chat/completions`
   const timeout = AbortSignal.timeout(90_000)
   const signal = opts.signal ? AbortSignal.any([opts.signal, timeout]) : timeout
   const t0 = Date.now()
-  let res = await fetch(url, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${opts.provider.apiKey}`
-    },
-    body: buildBody(opts, true),
-    signal
-  })
-  // 个别供应商不认识 thinking 参数会返回 4xx：自动去掉该参数重试一次
-  if (!res.ok && opts.provider.disableThinking) {
-    const errBody = await res.text().catch(() => '')
-    if (/thinking/i.test(errBody)) {
-      console.log('[ai] 服务商不支持 thinking 参数，去掉后重试')
-      res = await fetch(url, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${opts.provider.apiKey}`
-        },
-        body: buildBody(opts, false),
-        signal
-      })
-    } else {
-      res = new Response(errBody, { status: res.status, statusText: res.statusText })
-    }
-  }
+  const { res } = await postChat({ ...opts, signal, temperature: opts.temperature ?? 0.2, stream: true })
   console.log(`[ai] HTTP ${res.status} 建连+响应头 ${Date.now() - t0}ms (${opts.model})`)
 
   if (!res.ok) {
@@ -167,21 +180,8 @@ export async function chatOnce(
   messages: ChatMessage[],
   maxTokens = 400
 ): Promise<string> {
-  const url = `${trimBaseURL(provider.baseURL)}/chat/completions`
-  const res = await fetch(url, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${provider.apiKey}`
-    },
-    body: JSON.stringify({
-      model,
-      messages,
-      temperature: 0.3,
-      max_tokens: maxTokens,
-      ...(provider.disableThinking ? { thinking: { type: 'disabled' } } : {})
-    }),
-    signal: AbortSignal.timeout(60_000)
+  const { res } = await postChat({
+    provider, model, messages, temperature: 0.3, maxTokens, signal: AbortSignal.timeout(60_000)
   })
   if (!res.ok) {
     const body = (await res.text().catch(() => '')).slice(0, 300)
@@ -202,23 +202,11 @@ export async function testProvider(
 ): Promise<{ ok: boolean; message: string; latencyMs?: number }> {
   const model = useVision ? provider.visionModel : provider.chatModel
   if (!model) return { ok: false, message: '未填写模型名' }
-  const url = `${trimBaseURL(provider.baseURL)}/chat/completions`
   const started = Date.now()
   try {
-    const res = await fetch(url, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${provider.apiKey}`
-      },
-      body: JSON.stringify({
-        model,
-        messages: [{ role: 'user', content: '请只回复两个字：成功' }],
-        max_tokens: 16,
-        temperature: 0,
-        ...(provider.disableThinking ? { thinking: { type: 'disabled' } } : {})
-      }),
-      signal: AbortSignal.timeout(20_000)
+    const { res, fallback } = await postChat({
+      provider, model, messages: [{ role: 'user', content: '请只回复两个字：成功' }],
+      temperature: 0, maxTokens: 256, signal: AbortSignal.timeout(20_000)
     })
     const latencyMs = Date.now() - started
     if (!res.ok) {
@@ -231,7 +219,9 @@ export async function testProvider(
     }
     if (j.error) return { ok: false, message: j.error.message ?? 'API 错误' }
     const content = j.choices?.[0]?.message?.content ?? ''
-    return { ok: true, message: `连接成功（${content.trim().slice(0, 20)}）`, latencyMs }
+    const result = content.trim().slice(0, 20)
+    const message = result ? `连接成功（${result}）` : '连接成功，未返回正文'
+    return { ok: true, message: message + (fallback ? '，推理参数被拒绝，已回退服务默认' : ''), latencyMs }
   } catch (err) {
     return { ok: false, message: err instanceof Error ? err.message : String(err) }
   }

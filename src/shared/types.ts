@@ -114,6 +114,8 @@ export interface ReviewStats {
   upcoming: { date: string; count: number }[] // 未来 7 天（本地日期）
 }
 
+export type ThinkingMode = 'auto' | 'default' | 'thinking' | 'enable_thinking' | 'reasoning_effort' | 'low' | 'reasoning'
+
 export interface ProviderConfig {
   id: string
   name: string
@@ -121,7 +123,8 @@ export interface ProviderConfig {
   apiKey: string
   chatModel: string // 例如 glm-4-flash
   visionModel?: string // 例如 glm-4v-flash（截图查询用）
-  disableThinking?: boolean // 关闭深度思考（思考型模型如 doubao-seed/glm-4.5+ 首字延迟可从 ~9s 降到 ~1s）
+  thinkingMode?: ThinkingMode
+  disableThinking?: boolean // 兼容旧版配置
 }
 
 export interface HotkeyConfig {

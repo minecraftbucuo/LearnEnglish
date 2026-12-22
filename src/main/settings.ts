@@ -1,6 +1,7 @@
 import Store from 'electron-store'
 import { app } from 'electron'
 import type { AppSettings } from '@shared/types'
+import { thinkingMode } from '@shared/thinking'
 
 const DEFAULTS: AppSettings = {
   hardwareAcceleration: true,
@@ -26,11 +27,10 @@ const store = new Store<AppSettings>({ defaults: DEFAULTS })
 export function getSettings(): AppSettings {
   const s = store.store
   const providers = Array.isArray(s.providers) ? s.providers : []
-  // 兼容旧配置：火山方舟/智谱默认关闭深度思考（这两家的思考型模型首字延迟极高）
+  // 旧开关迁移为策略；只在用户保存设置时持久化。
   for (const p of providers) {
-    if (p.disableThinking === undefined) {
-      p.disableThinking = /volces\.com|bigmodel\.cn/.test(p.baseURL)
-    }
+    p.thinkingMode = thinkingMode(p)
+    delete p.disableThinking
   }
   // 兼容旧配置：单词卡的「音标与释义」拆分为「音标」「释义」两张独立卡（不就地变异 store 缓存）
   let promptCards = s.promptCards ?? {}
