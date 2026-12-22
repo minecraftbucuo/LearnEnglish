@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { CheckCheck, ChevronLeft, ChevronRight, Pause, Play, RefreshCw, Search, SlidersHorizontal, Star, Trash2, Volume2, X } from 'lucide-react'
 import type { EntriesFilter, Entry, EntryChat, EntryType, ReviewWordStatus } from '@shared/types'
 import { fmtDateTime, isZhText, speak } from '../../utils'
 import { EmText } from '../../components/EmText'
@@ -88,164 +89,142 @@ export function LibraryPage({
     setDateRange({})
   }
 
+  const [filtersOpen, setFiltersOpen] = useState(false)
+  const [sort, setSort] = useState<EntriesFilter['sort']>('recent')
+  const [hasMore, setHasMore] = useState(false)
+  const [page, setPage] = useState(0)
+  const pageSize = 60
+  const listRef = useRef<HTMLDivElement>(null)
+  const request = useRef(0)
+  const selectedId = selected?.id
+  const filtered = !!(starredOnly || masteredOnly || status || datePreset || type !== 'all')
   const load = useCallback(async (): Promise<void> => {
-    const filter: EntriesFilter = {
-      query: query.trim() || undefined,
-      type,
-      starredOnly,
-      masteredOnly: masteredOnly || undefined,
-      reviewStatus: status ?? undefined,
-      createdFrom: dateRange.from,
-      createdTo: dateRange.to,
-      limit: 300
-    }
-    setEntries(await window.api.entriesList(filter))
-  }, [query, type, starredOnly, masteredOnly, status, dateRange])
+    const token = ++request.current
+    const items = await window.api.entriesList({
+      query: query.trim() || undefined, type, starredOnly, masteredOnly, sort,
+      reviewStatus: status ?? undefined, createdFrom: dateRange.from, createdTo: dateRange.to,
+      limit: pageSize + 1, offset: page * pageSize
+    })
+    if (token !== request.current) return
+    if (!items.length && page > 0) { setPage((n) => n - 1); return }
+    setHasMore(items.length > pageSize)
+    setEntries(items.slice(0, pageSize))
+  }, [query, type, starredOnly, masteredOnly, status, sort, page, dateRange])
 
+  useEffect(() => { setPage(0) }, [query, type, starredOnly, masteredOnly, status, sort, dateRange])
   useEffect(() => {
+    if (listRef.current) listRef.current.scrollTop = 0
     void load()
   }, [load])
 
-  // 词条有增删改（弹窗查词/划重点/复习作答等）→ 实时刷新列表与选中详情
-  useEffect(
-    () =>
-      window.api.onEntriesChanged(() => {
-        void load()
-        void refreshSelected()
-      }),
-    [load, selected]
-  )
+  const refreshSelected = useCallback(async () => {
+    if (!selectedId) return
+    const fresh = await window.api.entryGet(selectedId)
+    setSelected((current) => current?.id === selectedId ? fresh : current)
+  }, [selectedId])
+  useEffect(() => window.api.onEntriesChanged(() => {
+    void load()
+    void refreshSelected()
+  }), [load, refreshSelected])
 
-  async function refreshSelected(): Promise<void> {
-    if (!selected) return
-    const fresh = await window.api.entryGet(selected.id)
-    setSelected(fresh)
-    await load()
+  function resetFilters(): void {
+    setStarredOnly(false)
+    setMasteredOnly(false)
+    setStatus(null)
+    setType('all')
+    clearDate()
   }
 
-  const chip = (active: boolean): string =>
-    `rounded-full px-2.5 py-1 text-xs transition border ${
-      active
-        ? 'border-teal-500 bg-teal-500/15 text-teal-300'
-        : 'border-zinc-800 bg-zinc-900 text-zinc-400 hover:border-zinc-700 hover:text-zinc-200'
-    }`
-
+  const field = 'min-w-0 rounded-md border border-zinc-700 bg-zinc-900 p-1.5 text-xs text-zinc-300'
   return (
     <div className="flex h-full">
-      {/* 列表区 */}
       <div className="flex min-w-0 flex-1 flex-col">
-        <div className="space-y-2.5 border-b border-zinc-800 bg-zinc-900/60 px-5 py-3.5">
-          <input
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="搜索单词、句子或笔记…"
-            className="w-full rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-1.5 text-sm text-zinc-100 outline-none transition placeholder:text-zinc-500 focus:border-teal-500"
-          />
-          <div className="flex flex-wrap items-center gap-1.5">
-            {(['all', 'word', 'sentence'] as TypeFilter[]).map((t) => (
-              <button key={t} className={chip(type === t)} onClick={() => setType(t)}>
-                {t === 'all' ? '全部' : t === 'word' ? '单词' : '句子'}
-              </button>
-            ))}
-            <span className="mx-1 h-4 w-px bg-zinc-800" />
-            <button className={chip(starredOnly)} onClick={() => setStarredOnly((v) => !v)}>
-              ⭐ 重点
-            </button>
-            <button
-              className={chip(masteredOnly)}
-              onClick={() => setMasteredOnly((v) => !v)}
-              title="只看已标记熟记的词条"
-            >
-              ✅ 熟记
-            </button>
-            <span className="mx-1 h-4 w-px bg-zinc-800" />
-            {(
-              [
-                { key: 'new', label: '未学' },
-                { key: 'due', label: '待复习' },
-                { key: 'today', label: '今日新学' },
-                { key: 'learned', label: '已学' }
-              ] as { key: ReviewWordStatus; label: string }[]
-            ).map((s) => (
-              <button
-                key={s.key}
-                className={chip(status === s.key)}
-                onClick={() => setStatus(status === s.key ? null : s.key)}
-              >
-                {s.label}
-              </button>
-            ))}
-            <span className="mx-1 h-4 w-px bg-zinc-800" />
-            <button className={chip(datePreset === 'today')} onClick={() => setDate('today')}>
-              今天
-            </button>
-            <button className={chip(datePreset === '7d')} onClick={() => setDate('7d')}>
-              近7天
-            </button>
-            <button className={chip(datePreset === '30d')} onClick={() => setDate('30d')}>
-              近30天
-            </button>
-            <input
-              type="date"
-              value={datePreset === 'day' ? (dateRange.from ?? '') : ''}
-              onChange={(e) => {
-                if (e.target.value) setDate('day', e.target.value)
-              }}
-              title="按某一天筛选"
-              className="rounded-full border border-zinc-800 bg-zinc-900 px-2.5 py-1 text-xs text-zinc-300 outline-none transition [color-scheme:dark] hover:border-zinc-700 focus:border-teal-500"
-            />
-            {datePreset && (
-              <button
-                onClick={clearDate}
-                title="清除时间筛选"
-                className="rounded-full border border-zinc-800 bg-zinc-900 px-2 py-1 text-xs text-zinc-400 transition hover:border-zinc-600 hover:text-zinc-200"
-              >
-                ✕
-              </button>
-            )}
-            <span className="ml-auto text-xs text-zinc-600">{entries.length} 条</span>
+        <div className="border-b border-zinc-800 p-4">
+          <div className="mb-3 flex items-center justify-between gap-2">
+            <h1 className="shrink-0 text-lg font-semibold">生词本</h1>
+            <select aria-label="排序" className="min-w-0 bg-zinc-950 text-xs text-zinc-400" value={sort}
+              onChange={(e) => setSort(e.target.value as EntriesFilter['sort'])}>
+              <option value="recent">最近查询</option><option value="created">添加时间</option>
+              <option value="count">查询次数</option><option value="lapses">遗忘次数</option>
+              <option value="due">复习时间</option>
+            </select>
           </div>
-        </div>
-
-        <div className="min-h-0 flex-1 overflow-y-auto p-3">
-          {entries.length === 0 && (
-            <div className="pt-24 text-center text-sm text-zinc-600">
-              还没有查询记录。在任意应用中选中文本按 Alt+Q 查询，或按 Alt+X 截图查询。
+          <div className="flex items-center gap-2">
+            <label className="flex min-w-0 flex-1 items-center gap-2 rounded-md border border-zinc-700 bg-zinc-900 px-2.5 py-2 focus-within:border-teal-500">
+              <Search size={15} className="shrink-0 text-zinc-500"/>
+              <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="搜索单词、句子或笔记…"
+                className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-zinc-500" />
+              {!!query && <button title="清除搜索" onClick={() => setQuery('')}><X size={14}/></button>}
+            </label>
+            <button className="tool" title="筛选" aria-pressed={filtersOpen || filtered}
+              aria-expanded={filtersOpen} onClick={() => setFiltersOpen(!filtersOpen)}><SlidersHorizontal /></button>
+          </div>
+          {filtersOpen && (
+            <div className="mt-3 flex flex-wrap items-center gap-2 text-xs text-zinc-300">
+              <select className={field} aria-label="类型" value={type} onChange={(e) => setType(e.target.value as TypeFilter)}>
+                <option value="all">全部类型</option><option value="word">单词</option><option value="sentence">句子</option>
+              </select>
+              <select className={field} aria-label="学习状态" value={status ?? ''} onChange={(e) => {
+                setStatus(e.target.value as ReviewWordStatus || null)
+                setMasteredOnly(false)
+              }}>
+                <option value="">全部状态</option><option value="new">未学</option><option value="due">待复习</option>
+                <option value="today">今日新学</option><option value="learned">已学</option>
+              </select>
+              <select className={field} aria-label="添加日期" value={datePreset ?? ''} onChange={(e) => {
+                const value = e.target.value as typeof datePreset
+                if (!value) clearDate()
+                else setDate(value, value === 'day' ? dayStr(new Date()) : undefined)
+              }}>
+                <option value="">全部时间</option><option value="today">今天</option><option value="7d">近 7 天</option>
+                <option value="30d">近 30 天</option><option value="day">指定日期</option>
+              </select>
+              {datePreset === 'day' && <input className={field} aria-label="指定日期" type="date" value={dateRange.from ?? ''}
+                onChange={(e) => e.target.value ? setDate('day', e.target.value) : clearDate()} />}
+              <label><input type="checkbox" className="mr-1 accent-teal-600" checked={starredOnly} onChange={() => setStarredOnly(!starredOnly)} />重点</label>
+              <label><input type="checkbox" className="mr-1 accent-teal-600" checked={masteredOnly} onChange={() => {setMasteredOnly(!masteredOnly); setStatus(null)}} />熟记</label>
             </div>
           )}
-          <div className="space-y-1.5">
-            {entries.map((e) => (
-              <button
-                key={e.id}
-                onClick={() => setSelected(e)}
-                className={`flex w-full items-center gap-3 rounded-xl border px-4 py-2.5 text-left transition ${
-                  selected?.id === e.id
-                    ? 'border-teal-500/50 bg-teal-500/10'
-                    : 'border-zinc-800/60 bg-zinc-900 hover:border-zinc-700 hover:bg-zinc-800/60'
-                }`}
-              >
-                <span
-                  className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] ${
-                    e.type === 'word'
-                      ? 'bg-teal-500/15 text-teal-300'
-                      : 'bg-amber-500/15 text-amber-300'
-                  }`}
-                >
-                  {e.type === 'word' ? '词' : '句'}
-                </span>
-                <span className="min-w-0 flex-1 truncate text-sm text-zinc-200">{e.text}</span>
-                {e.isStarred && <span className="shrink-0 text-xs">⭐</span>}
-                {e.mastered && (
-                  <span className="shrink-0 rounded bg-zinc-600/40 px-1 py-0.5 text-[10px] text-zinc-300">
-                    熟记
-                  </span>
-                )}
-                {e.suspended && <span className="shrink-0 text-[10px] text-zinc-600">暂停</span>}
-                <span className="shrink-0 text-[11px] text-zinc-600">×{e.lookupCount}</span>
-              </button>
-            ))}
-          </div>
+          {filtered && <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-teal-300">
+            {type !== 'all' && <span>{type === 'word' ? '单词' : '句子'}</span>}
+            {status && <span>{{ new: '未学', today: '今日新学', due: '待复习', learned: '已学' }[status]}</span>}
+            {starredOnly && <span>重点</span>}{masteredOnly && <span>熟记</span>}
+            {datePreset && <span>{dateRange.from} 至 {dateRange.to}</span>}
+            <button onClick={resetFilters} className="ml-auto text-zinc-500">清除筛选</button>
+          </div>}
         </div>
+        <div ref={listRef} className="min-h-0 flex-1 overflow-y-auto">
+          {entries.length === 0 && <p className="p-8 text-center text-sm text-zinc-500">{filtered || query ? '没有匹配的词条' : '暂无查询记录'}</p>}
+          {entries.map((e) => {
+            const meaning = e.structured?.definitionZh || e.structured?.translation || e.structured?.equivalents?.[0]?.en
+            const state = e.mastered ? '熟记' : e.suspended ? '暂停' : !e.isStarred ? '' : !e.review?.introducedAt ? '未学' : new Date(e.review.dueAt).getTime() <= Date.now() ? '待复习' : '已学'
+            return (
+              <button key={e.id} onClick={() => setSelected(e)}
+                className={`flex w-full items-center gap-3 border-b border-zinc-800 px-4 py-3 text-left transition ${
+                  selectedId === e.id ? 'bg-teal-500/10' : 'hover:bg-zinc-800/50'}`}>
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-2">
+                    <span className="truncate text-[15px] font-semibold">{e.text}</span>
+                    {e.isStarred && <Star size={13} className="shrink-0 fill-amber-400 text-amber-400"/>}
+                  </div>
+                  <div className="mt-1 truncate text-[13px] text-zinc-400">
+                    {e.structured?.phonetic && <span className="mr-2 text-zinc-500">{e.structured.phonetic}</span>}
+                    {meaning || e.note || (e.type === 'word' ? '单词' : '句子')}
+                  </div>
+                </div>
+                <div className="shrink-0 text-right text-xs text-zinc-500">
+                  <div className={state === '待复习' ? 'text-teal-300' : ''}>{state}</div>
+                  <div className="mt-1">{sort === 'lapses' ? '遗忘 ' + (e.review?.lapses ?? 0) : '×' + e.lookupCount}</div>
+                </div>
+              </button>
+            )
+          })}
+        </div>
+        <footer className="flex items-center justify-between border-t border-zinc-800 px-3 py-1 text-xs text-zinc-500">
+          {page || hasMore ? `第 ${page + 1} 页` : `${entries.length} 条`}
+          <div><button className="tool" title="上一页" disabled={!page} onClick={() => setPage(page - 1)}><ChevronLeft/></button>
+            <button className="tool" title="下一页" disabled={!hasMore} onClick={() => setPage(page + 1)}><ChevronRight/></button></div>
+        </footer>
       </div>
 
       {/* 拖拽分隔条 + 详情区 */}
@@ -262,6 +241,7 @@ export function LibraryPage({
       )}
       {selected && (
         <EntryDetail
+          key={selected.id}
           entry={selected}
           width={detailWidth}
           onChanged={refreshSelected}
@@ -429,43 +409,22 @@ function EntryDetail({
   return (
     <aside
       className="flex shrink-0 flex-col border-l border-zinc-800 bg-zinc-900"
-      style={{ width }}
+      style={{ width, maxWidth: 'calc(100% - 248px)' }}
     >
-      <div className="flex items-center gap-1 border-b border-zinc-800 px-3 py-2.5">
-        <MiniAction
-          onClick={() => void toggleStar()}
-          active={entry.isStarred}
-          className={entry.isStarred ? 'bg-amber-500/15 text-amber-300' : ''}
-        >
-          {entry.isStarred ? '⭐ 已划重点' : '☆ 划入重点'}
-        </MiniAction>
-        {!isZh && <MiniAction onClick={() => speak(entry.text)}>🔊 朗读</MiniAction>}
-        <MiniAction
-          onClick={() => void requery()}
-          title="重新调用 AI 查询，更新讲解内容"
-        >
-          {relookup && !relookup.error ? '⏳ 查询中…' : '🔄 重新查询'}
-        </MiniAction>
-        <div className="flex-1" />
-        <MiniAction
-          onClick={() => void toggleMastered()}
-          active={entry.mastered}
-          title="熟记后不再进入任何复习队列（可再次点击取消）"
-        >
-          {entry.mastered ? '✅ 已熟记' : '✅ 熟记'}
-        </MiniAction>
-        <MiniAction onClick={() => void toggleSuspend()} title="暂停后不进入复习队列">
-          {entry.suspended ? '▶️ 恢复复习' : '⏸ 暂停'}
-        </MiniAction>
-        <MiniAction danger onClick={() => void remove()}>
-          🗑
-        </MiniAction>
-        <button
-          onClick={onClose}
-          className="rounded-md px-1.5 py-1 text-zinc-500 transition hover:bg-zinc-800 hover:text-zinc-200"
-        >
-          ✕
+      <div className="flex items-center gap-1 border-b border-zinc-800 px-3 py-2">
+        <button className="tool" onClick={() => void toggleStar()} title={entry.isStarred ? '取消重点' : '划入重点'}>
+          <Star className={entry.isStarred ? 'fill-amber-400 text-amber-400' : ''}/>
         </button>
+        {!isZh && <button className="tool" onClick={() => speak(entry.text)} title="朗读"><Volume2/></button>}
+        <button className="tool" onClick={() => void requery()} title="重新查询" disabled={!!relookup && !relookup.error}>
+          <RefreshCw className={relookup && !relookup.error ? 'animate-spin' : ''}/>
+        </button>
+        <button className="tool" aria-pressed={entry.mastered} title={entry.mastered ? '取消熟记' : '标记熟记'} onClick={() => void toggleMastered()}><CheckCheck/></button>
+        <button className="tool" aria-pressed={entry.suspended} title={entry.suspended ? '恢复复习' : '暂停复习'} onClick={() => void toggleSuspend()}>
+          {entry.suspended ? <Play/> : <Pause/>}
+        </button>
+        <button className="tool danger ml-auto" title="删除词条" onClick={() => void remove()}><Trash2/></button>
+        <button className="tool" title="关闭详情" onClick={onClose}><X/></button>
       </div>
 
       <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-4">
@@ -486,7 +445,7 @@ function EntryDetail({
             <div
               onClick={startEditText}
               title="点击修正文本（抓取缺漏字母时用）；改完可点「重新查询」按新文本重讲"
-              className="cursor-pointer select-text text-lg font-semibold text-zinc-100 transition hover:text-teal-300"
+              className="word-title cursor-pointer select-text text-2xl font-semibold text-zinc-100 transition hover:text-teal-300"
             >
               {entry.text}
             </div>
@@ -500,7 +459,7 @@ function EntryDetail({
           </div>
         </div>
 
-        {entry.review && (
+        {entry.review && entry.isStarred && !entry.mastered && !entry.suspended && (
           <div className="rounded-lg bg-zinc-800/60 px-3 py-2 text-xs text-zinc-400">
             {entry.review.lastReviewedAt ? (
               <>遗忘 {entry.review.lapses} 次 · 下次复习 {fmtDateTime(entry.review.dueAt)}</>
@@ -512,7 +471,7 @@ function EntryDetail({
           <div className="rounded-xl border border-teal-500/25 bg-zinc-900/60 px-3 py-2">
             <div className="flex items-center gap-2">
               <span className="text-xs font-semibold text-teal-300">
-                {relookup.error ? '⚠️ 重新查询失败' : '🔄 重新查询中…'}
+                {relookup.error ? '重新查询失败' : '重新查询中…'}
               </span>
               <div className="flex-1" />
               <button
@@ -543,7 +502,7 @@ function EntryDetail({
         )}
 
         {hasMeaning && (
-          <div className="rounded-xl border border-zinc-800 bg-zinc-800/40 px-3.5 py-3">
+          <div className="border-l-2 border-teal-600 pl-3">
             <div className="mb-1.5 text-sm text-zinc-200">
               {s.phonetic && <span className="mr-2 text-zinc-500">{s.phonetic}</span>}
               {s.pos && <span className="mr-1 font-medium text-teal-300">{s.pos}</span>}
@@ -562,13 +521,22 @@ function EntryDetail({
           </div>
         )}
 
+        {s?.examples?.length ? <div className="space-y-2">
+          <SectionTitle>例句</SectionTitle>
+          {s.examples.map((ex, i) => <div key={i} className="flex gap-2">
+            <div className="min-w-0 flex-1 select-text text-sm leading-6 [overflow-wrap:anywhere]">
+              <EmText text={ex.en} /><div className="text-[13px] text-zinc-400"><EmText text={ex.zh}/></div>
+            </div>
+            <button className="tool" title="朗读例句" onClick={() => speak(ex.en)}><Volume2/></button>
+          </div>)}
+        </div> : null}
         {entry.markdown && (
-          <div>
-            <SectionTitle>📖 完整讲解</SectionTitle>
+          <details open={!hasMeaning} className="border-y border-zinc-800 py-3">
+            <summary className="text-sm font-medium text-zinc-300">完整讲解</summary>
             <div className="select-text text-[13px] leading-6 text-zinc-200">
               <Md>{entry.markdown}</Md>
             </div>
-          </div>
+          </details>
         )}
 
         {entry.context && (
@@ -580,6 +548,20 @@ function EntryDetail({
           </div>
         )}
 
+        <div>
+          <SectionTitle>个人笔记</SectionTitle>
+          <textarea aria-label="个人笔记" defaultValue={entry.note} maxLength={5000} rows={2}
+            onBlur={async (e) => {
+              const note = e.currentTarget.value
+              if (note === entry.note) return
+              try {
+                if (!await window.api.entryNote(entry.id, note)) throw new Error('词条不存在')
+              } catch (err) {
+                await window.api.alert('笔记未保存', String(err))
+              }
+            }}
+            className="w-full resize-y rounded-md border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm outline-none focus:border-teal-500" />
+        </div>
         <div>
           <SectionTitle>追问 AI</SectionTitle>
           <div className="space-y-2">
@@ -602,7 +584,7 @@ function EntryDetail({
                     onClick={() => void delChat(c.id)}
                     className="shrink-0 text-zinc-600 transition hover:text-red-400"
                   >
-                    🗑
+                  <Trash2 size={14}/>
                   </button>
                 </div>
                 <div className="mt-1 select-text">
@@ -680,38 +662,6 @@ function EntryDetail({
   )
 }
 
-function MiniAction({
-  children,
-  onClick,
-  danger,
-  active,
-  className = '',
-  title
-}: {
-  children: React.ReactNode
-  onClick: () => void
-  danger?: boolean
-  active?: boolean
-  className?: string
-  title?: string
-}): React.JSX.Element {
-  return (
-    <button
-      title={title}
-      onClick={onClick}
-      className={`rounded-md px-2 py-1 text-xs transition ${
-        danger
-          ? 'text-red-400 hover:bg-red-500/10'
-          : active
-            ? className
-            : 'text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200'
-      }`}
-    >
-      {children}
-    </button>
-  )
-}
-
 function SectionTitle({ children }: { children: React.ReactNode }): React.JSX.Element {
-  return <div className="mb-1.5 mt-1 text-xs font-semibold text-zinc-500">{children}</div>
+  return <div className="mb-2 mt-1 text-sm font-semibold text-zinc-300">{children}</div>
 }

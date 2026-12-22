@@ -218,7 +218,7 @@ function rowToReview(r: ReviewRow | undefined): ReviewState | null {
   }
 }
 
-function rowToEntry(r: EntryRow, joinedReview?: ReviewState): Entry {
+function rowToEntry(r: EntryRow, joinedReview?: ReviewState | null): Entry {
   let structured: StructuredData | null = null
   if (r.structured) {
     try {
@@ -227,7 +227,7 @@ function rowToEntry(r: EntryRow, joinedReview?: ReviewState): Entry {
       structured = null
     }
   }
-  const review = joinedReview ?? rowToReview(
+  const review = joinedReview !== undefined ? joinedReview : rowToReview(
     db.prepare('SELECT * FROM review_state WHERE entry_id = ?').get(r.id) as ReviewRow | undefined
   )
   return {
@@ -396,7 +396,6 @@ export function listEntries(filter: EntriesFilter = {}): Entry[] {
   } = filter
   const conds: string[] = []
   const params: unknown[] = []
-  let join = ''
   if (query) {
     conds.push('(text LIKE ? OR note LIKE ? OR context LIKE ?)')
     params.push(`%${query}%`, `%${query}%`, `%${query}%`)
@@ -419,7 +418,6 @@ export function listEntries(filter: EntriesFilter = {}): Entry[] {
   }
   if (reviewStatus) {
     // 按学习状态筛重点词：未学 / 今日新学 / 已学
-    join = 'LEFT JOIN review_state rs ON rs.entry_id = entries.id'
     conds.push('entries.is_starred = 1 AND entries.suspended = 0 AND entries.mastered = 0')
     if (reviewStatus === 'new') {
       conds.push('(rs.entry_id IS NULL OR (rs.reps = 0 AND rs.lapses = 0 AND rs.introduced_at IS NULL))')
@@ -435,12 +433,20 @@ export function listEntries(filter: EntriesFilter = {}): Entry[] {
     }
   }
   const where = conds.length ? `WHERE ${conds.join(' AND ')}` : ''
-  const rows = db
-    .prepare(
-      `SELECT entries.* FROM entries ${join} ${where} ORDER BY entries.updated_at DESC LIMIT ? OFFSET ?`
-    )
-    .all(...params, limit, offset) as EntryRow[]
-  return rows.map((r) => rowToEntry(r))
+  const sort = new Map([
+    ['count', 'entries.lookup_count DESC'], ['created', 'entries.created_at DESC'],
+    ['lapses', 'rs.lapses DESC'], ['due', 'rs.last_reviewed_at IS NULL, rs.due_at ASC']
+  ]).get(filter.sort ?? '') ?? 'entries.updated_at DESC'
+  const rows = db.prepare(`SELECT entries.*, rs.* FROM entries
+    LEFT JOIN review_state rs ON rs.entry_id = entries.id ${where}
+    ORDER BY ${sort}, entries.id DESC LIMIT ? OFFSET ?`)
+    .all(...params, limit, offset) as (EntryRow & ReviewRow)[]
+  return rows.map((r) => rowToEntry(r, r.entry_id == null ? null : rowToReview(r)))
+}
+
+export function setNote(id: number, note: string): boolean {
+  if (typeof note !== 'string' || note.length > 5000) return false
+  return !!db.prepare('UPDATE entries SET note = ? WHERE id = ?').run(note, id).changes
 }
 
 export function setStarred(id: number, starred: boolean): Entry | null {

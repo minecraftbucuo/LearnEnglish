@@ -21,6 +21,7 @@ export const CH = {
   STAR_CURRENT: 'star:current',
   ENTRIES_LIST: 'entries:list',
   ENTRY_GET: 'entry:get',
+  ENTRY_NOTE: 'entry:note',
   ENTRY_TOGGLE_STAR: 'entry:toggleStar',
   ENTRY_TOGGLE_SUSPEND: 'entry:toggleSuspend',
   ENTRY_DELETE: 'entry:delete',

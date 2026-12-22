@@ -28,6 +28,7 @@ const api: Api = {
 
   entriesList: (filter) => ipcRenderer.invoke(CH.ENTRIES_LIST, filter),
   entryGet: (id) => ipcRenderer.invoke(CH.ENTRY_GET, id),
+  entryNote: (id, note) => ipcRenderer.invoke(CH.ENTRY_NOTE, id, note),
   entryToggleStar: (id) => ipcRenderer.invoke(CH.ENTRY_TOGGLE_STAR, id),
   entryToggleSuspend: (id) => ipcRenderer.invoke(CH.ENTRY_TOGGLE_SUSPEND, id),
   entrySetMastered: (id, mastered) => ipcRenderer.invoke(CH.ENTRY_SET_MASTERED, id, mastered),

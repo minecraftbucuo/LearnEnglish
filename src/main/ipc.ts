@@ -21,6 +21,7 @@ import {
   listEntries,
   listEntryChats,
   setMastered,
+  setNote,
   setSuspended,
   setStarred,
   undoAnswer,
@@ -73,6 +74,11 @@ export function registerIpc(): void {
   // ---- 生词本 ----
   ipcMain.handle(CH.ENTRIES_LIST, (_e, filter: EntriesFilter) => listEntries(filter))
   ipcMain.handle(CH.ENTRY_GET, (_e, id: number) => getEntryById(id))
+  ipcMain.handle(CH.ENTRY_NOTE, (_e, id: number, note: string) => {
+    const ok = setNote(id, note)
+    if (ok) broadcast(CH.ENTRIES_CHANGED)
+    return ok
+  })
   ipcMain.handle(CH.ENTRY_TOGGLE_STAR, (_e, id: number) => {
     const entry = getEntryById(id)
     if (!entry) return null

@@ -98,6 +98,7 @@ export interface Api {
   // ---- 生词本 ----
   entriesList(filter?: EntriesFilter): Promise<Entry[]>
   entryGet(id: number): Promise<Entry | null>
+  entryNote(id: number, note: string): Promise<boolean>
   entryToggleStar(id: number): Promise<Entry | null>
   entryToggleSuspend(id: number): Promise<Entry | null>
   /** 标记/取消熟记：熟记的词条退出所有复习队列 */

@@ -54,6 +54,7 @@ export interface Entry {
 export type ReviewWordStatus = 'new' | 'today' | 'learned' | 'due'
 
 export interface EntriesFilter {
+  sort?: 'recent' | 'count' | 'created' | 'lapses' | 'due'
   query?: string
   type?: EntryType | 'all'
   starredOnly?: boolean
