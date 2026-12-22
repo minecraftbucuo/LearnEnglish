@@ -29,6 +29,7 @@ import {
 import { getActiveProvider, getSettings, setSettings } from './settings'
 import { streamChat, testProvider, type ChatMessage } from './ai'
 import { getStorageInfo } from './storage'
+import { desktopVoices, stopSpeechWorker, synthesize } from './speech'
 
 // 进行中的追问流（chatId → 状态），用于推送增量与取消
 const chatStreams = new Map<
@@ -52,6 +53,9 @@ import {
 } from './lookup'
 
 export function registerIpc(): void {
+  ipcMain.handle(CH.SPEECH_VOICES, () => desktopVoices())
+  ipcMain.handle(CH.SPEECH_AUDIO, (_e, text: string, localOnly?: boolean) => synthesize(text, getSettings(), localOnly))
+  app.once('will-quit', stopSpeechWorker)
   // ---- AI 查询 ----
   ipcMain.handle(CH.AI_START, (_e, lookupId: string, force?: boolean) => runAi(lookupId, force))
   ipcMain.handle(CH.AI_FOLLOWUP, (_e, lookupId: string, question: string) =>

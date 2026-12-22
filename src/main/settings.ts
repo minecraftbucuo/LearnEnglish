@@ -4,6 +4,12 @@ import type { AppSettings } from '@shared/types'
 
 const DEFAULTS: AppSettings = {
   autoCheckUpdates: true,
+  speechRate: 1.1,
+  speechVoice: '',
+  speechProviderId: '',
+  speechModel: 'tts-1',
+  speakOnLookup: false,
+  speakOnReview: false,
   providers: [],
   activeProviderId: '',
   hotkeys: { lookup: 'Alt+Q', screenshot: 'Alt+X', main: 'Alt+E', recover: 'Alt+W' },

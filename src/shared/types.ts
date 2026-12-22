@@ -145,6 +145,12 @@ export type PromptCardSet = Partial<Record<PromptKindKey, PromptCard[]>>
 
 export interface AppSettings {
   autoCheckUpdates: boolean
+  speechRate: number
+  speechVoice: string
+  speechProviderId: string
+  speechModel: string
+  speakOnLookup: boolean
+  speakOnReview: boolean
   providers: ProviderConfig[]
   activeProviderId: string
   hotkeys: HotkeyConfig
@@ -161,6 +167,12 @@ export interface UpdateStatus {
   size?: number
   percent?: number
   message?: string
+}
+
+export interface SpeechResult {
+  audio: Uint8Array | null
+  mime?: string
+  fallback?: boolean
 }
 
 export interface LookupStartPayload {

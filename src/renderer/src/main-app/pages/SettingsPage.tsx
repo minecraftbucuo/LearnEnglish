@@ -11,6 +11,8 @@ import type {
 import { DEFAULT_PROMPT_CARDS, PROMPT_KIND_LABELS } from '@shared/prompt-cards'
 import { fmtBytes } from '../../utils'
 import { Updates, useUpdates } from '../Updates'
+import { Volume2 } from 'lucide-react'
+import { speak } from '../../speech'
 
 const PRESETS: {
   name: string
@@ -100,6 +102,10 @@ export function SettingsPage(): React.JSX.Element {
             activeId={settings.activeProviderId}
             onChange={(providers, activeProviderId) => void save({ providers, activeProviderId })}
           />
+        </Section>
+
+        <Section title="英文发音">
+          <VoiceSettings settings={settings} save={save} />
         </Section>
 
         {/* 快捷键 */}
@@ -245,6 +251,68 @@ export function SettingsPage(): React.JSX.Element {
         {/* 提示词组装 */}
         <PromptCardsSection settings={settings} save={save} />
         </div>
+      </div>
+    </div>
+  )
+}
+
+function VoiceSettings({ settings: s, save }: {
+  settings: AppSettings
+  save: (patch: Partial<AppSettings>) => Promise<void>
+}): React.JSX.Element {
+  const [local, setLocal] = useState<string[]>([])
+  const [warning, setWarning] = useState(false)
+  const online = s.providers.some((p) => p.id === s.speechProviderId)
+  useEffect(() => {
+    const onFallback = () => setWarning(true)
+    window.addEventListener('speech-fallback', onFallback)
+    const getVoices = async () => {
+      const names = await window.api.speechVoices()
+      setLocal(names.length ? names : (window.speechSynthesis?.getVoices() ?? [])
+        .filter((v) => v.localService && /^en[-_]/i.test(v.lang)).map((v) => v.name))
+    }
+    void getVoices()
+    window.speechSynthesis?.addEventListener('voiceschanged', getVoices)
+    return () => {
+      window.removeEventListener('speech-fallback', onFallback)
+      window.speechSynthesis?.removeEventListener('voiceschanged', getVoices)
+    }
+  }, [])
+  const field = 'min-w-0 rounded-md border border-zinc-700 bg-zinc-900 px-2 py-1.5 text-sm'
+  return (
+    <div className="space-y-3 text-sm">
+      <div className="flex flex-wrap gap-2">
+        <select aria-label="发音来源" className={field} value={online ? s.speechProviderId : ''}
+          onChange={(e) => { setWarning(false); void save({ speechProviderId: e.target.value, speechVoice: '' }) }}>
+          <option value="">系统离线语音</option>
+          {s.providers.map((p) => <option key={p.id} value={p.id}>在线 · {p.name}</option>)}
+        </select>
+        {online ? <>
+          <input aria-label="语音模型" className={field + ' w-32'} defaultValue={s.speechModel}
+            onBlur={(e) => void save({ speechModel: e.target.value.trim() || 'tts-1' })} />
+          <input aria-label="在线音色" className={field + ' w-28'} list="tts-voices" defaultValue={s.speechVoice || 'nova'}
+            onBlur={(e) => void save({ speechVoice: e.target.value.trim() })} />
+          <datalist id="tts-voices">{['nova', 'alloy', 'echo', 'shimmer', 'onyx', 'fable'].map((v) => <option key={v}>{v}</option>)}</datalist>
+        </> : <select className={field} aria-label="英文音色" value={s.speechVoice}
+          onChange={(e) => void save({ speechVoice: e.target.value })}>
+          <option value="">{local.length ? '自动 · ' + local[0] : '未找到英文语音'}</option>
+          {local.map((name) => <option key={name}>{name}</option>)}
+        </select>}
+        <button onClick={() => { setWarning(false); speak('Every day is a fresh start.') }}
+          className="flex items-center gap-1.5 rounded-md bg-teal-700 px-3 py-1.5 text-white"><Volume2 size={16} />试听</button>
+      </div>
+      {online && <p className="text-xs text-zinc-400">朗读文本将发送至所选服务的 /audio/speech 接口，可能产生费用。</p>}
+      {warning && <p className="text-xs text-amber-500">在线语音不可用，已尝试系统语音。</p>}
+      <label className="flex items-center gap-4">语速
+        <input type="range" min="0.75" max="1.5" step="0.05" className="w-44 accent-teal-600" value={s.speechRate}
+          onChange={(e) => void save({ speechRate: Number(e.target.value) })} />
+        <span className="tabular-nums">{s.speechRate.toFixed(2)}×</span>
+      </label>
+      <div className="flex flex-wrap gap-5">
+        <label><input className="mr-2 accent-teal-600" type="checkbox" checked={s.speakOnLookup}
+          onChange={(e) => void save({ speakOnLookup: e.target.checked })} />查词时自动朗读</label>
+        <label><input className="mr-2 accent-teal-600" type="checkbox" checked={s.speakOnReview}
+          onChange={(e) => void save({ speakOnReview: e.target.checked })} />识记时自动朗读</label>
       </div>
     </div>
   )

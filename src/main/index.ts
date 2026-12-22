@@ -1,10 +1,11 @@
-import { app, dialog } from 'electron'
+import { app, dialog, ipcMain } from 'electron'
 import { join } from 'node:path'
 import { initDb } from './db'
 import { getSettings } from './settings'
 import { registerIpc } from './ipc'
 import { registerShortcuts, unregisterShortcuts } from './shortcuts'
 import {
+  broadcast,
   createMainWindow,
   createOverlayWindow,
   createPopupWindow,
@@ -13,9 +14,7 @@ import {
 } from './windows'
 import { initTray, destroyTray } from './tray'
 import updater from 'electron-updater'
-import { ipcMain } from 'electron'
 import { CH } from '@shared/channels'
-import { broadcast } from './windows'
 import { createUpdates } from './updates'
 
 app.setAppUserModelId('com.learnenglish.desktop')

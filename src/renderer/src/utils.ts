@@ -16,17 +16,7 @@ export function initTheme(): void {
   window.api.onSettingsChanged((s) => applyTheme(s.theme))
 }
 
-/** 系统英文朗读 */
-export function speak(text: string, rate = 1): void {
-  if (!('speechSynthesis' in window) || !text.trim()) return
-  const u = new SpeechSynthesisUtterance(text)
-  u.lang = 'en-US'
-  u.rate = rate
-  const voice = window.speechSynthesis.getVoices().find((v) => v.lang.toLowerCase().startsWith('en'))
-  if (voice) u.voice = voice
-  window.speechSynthesis.cancel()
-  window.speechSynthesis.speak(u)
-}
+export { speak } from './speech'
 
 export function fmtDateTime(iso: string): string {
   const d = new Date(iso)

@@ -50,6 +50,8 @@ export const CH = {
   STORAGE_BACKUP: 'storage:backup',
   UPDATE_STATUS: 'update:status',
   UPDATE_ACTION: 'update:action',
+  SPEECH_VOICES: 'speech:voices',
+  SPEECH_AUDIO: 'speech:audio',
   SCREENSHOT_CONFIRM: 'screenshot:confirm',
   SCREENSHOT_CANCEL: 'screenshot:cancel',
   APP_OPEN_MAIN: 'app:openMain',

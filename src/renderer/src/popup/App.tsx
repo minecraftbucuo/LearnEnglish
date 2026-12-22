@@ -3,6 +3,7 @@ import type { AiDonePayload, LookupStartPayload } from '@shared/types'
 import type { AiChunkPayload, AiErrorPayload, NestedLookupResult } from '@shared/api'
 import { Md } from '../components/Md'
 import { isZhText, speak } from '../utils'
+import { prepareSpeech, stopSpeech } from '../speech'
 
 interface Bubble {
   role: 'user' | 'assistant'
@@ -87,6 +88,8 @@ export default function App(): React.JSX.Element {
           return
         }
         lookupIdRef.current = p.lookupId
+        stopSpeech()
+        prepareSpeech(p.text, 'lookup')
         followEnd.current = !p.cachedMarkdown
         if (bodyRef.current) bodyRef.current.scrollTop = 0
         setCardInputs({})

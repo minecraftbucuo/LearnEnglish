@@ -8,6 +8,7 @@ import type {
   ReviewWordStatus
 } from '@shared/types'
 import { isZhText, speak } from '../../utils'
+import { prepareSpeech, stopSpeech } from '../../speech'
 import { EmText } from '../../components/EmText'
 import { Md } from '../../components/Md'
 
@@ -313,6 +314,14 @@ function ReviewSession({
   const spellingEligible = entry.type === 'word' && !isZh && !!answerText
   const spelling = mode === 'spelling' && spellingEligible
   const recallLike = mode === 'recall' || !spellingEligible
+
+  useEffect(() => {
+    if (!active) return
+    if (!spelling) prepareSpeech(entry.text, 'review')
+    const next = cards[index + 1]
+    if (next) prepareSpeech(next.entry.text, 'next')
+    return stopSpeech
+  }, [active, spelling, entry.text, cards, index])
 
   // 拼写输入框：换卡后自动聚焦
   useEffect(() => {
