@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { Dialog } from '@base-ui/react/dialog'
 import { BookOpenCheck, Library, ChartNoAxesColumn, Settings2, Info, type LucideIcon } from 'lucide-react'
 import iconUrl from '../assets/icon.png'
 import type { ReviewWordStatus } from '@shared/types'
@@ -25,16 +26,6 @@ export default function App(): React.JSX.Element {
   const [libraryStatus, setLibraryStatus] = useState<ReviewWordStatus | undefined>(undefined)
   const [aboutOpen, setAboutOpen] = useState(false)
   const updates = useUpdates()
-
-  // 关于弹窗：Esc 关闭
-  useEffect(() => {
-    if (!aboutOpen) return
-    const onKey = (e: KeyboardEvent): void => {
-      if (e.key === 'Escape') setAboutOpen(false)
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [aboutOpen])
 
   function openWords(status?: ReviewWordStatus, id?: number): void {
     setWordId(id)
@@ -136,16 +127,10 @@ export default function App(): React.JSX.Element {
       </main>
 
       {/* 关于弹窗：点背景或 Esc 关闭 */}
-      {aboutOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60"
-          onClick={() => setAboutOpen(false)}
-        >
-          <div
-            role="dialog" aria-label="关于与更新"
-            className="w-96 rounded-lg border border-zinc-800 bg-zinc-900 px-6 py-6 text-center shadow-xl shadow-black/50"
-            onClick={(e) => e.stopPropagation()}
-          >
+      <Dialog.Root open={aboutOpen} onOpenChange={setAboutOpen}>
+        <Dialog.Portal>
+          <Dialog.Backdrop className="modal-shade" />
+          <Dialog.Popup aria-label="关于与更新" className="modal-panel text-center">
             <img src={iconUrl} alt="LearnEnglish" className="mx-auto h-14 w-14 rounded-xl" />
             <div className="mt-3 text-base font-semibold text-zinc-100">LearnEnglish</div>
             <div className="mt-0.5 text-xs text-zinc-500">v{__APP_VERSION__}</div>
@@ -164,15 +149,14 @@ export default function App(): React.JSX.Element {
               </svg>
               GitHub 仓库
             </button>
-            <button
-              onClick={() => setAboutOpen(false)}
+            <Dialog.Close
               className="mt-2 w-full cursor-pointer rounded-lg bg-zinc-800 px-4 py-2 text-xs text-zinc-300 transition hover:bg-zinc-700"
             >
               关闭
-            </button>
-          </div>
-        </div>
-      )}
+            </Dialog.Close>
+          </Dialog.Popup>
+        </Dialog.Portal>
+      </Dialog.Root>
     </div>
   )
 }

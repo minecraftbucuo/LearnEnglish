@@ -216,6 +216,7 @@ export default function App(): React.JSX.Element {
   // 快捷键：Esc 先弹出嵌套卡再关闭；Ctrl+S 划重点
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
+      if (e.defaultPrevented || document.querySelector('[role="dialog"]')) return
       if (e.key === 'Escape') {
         e.preventDefault()
         setItems((xs) => {

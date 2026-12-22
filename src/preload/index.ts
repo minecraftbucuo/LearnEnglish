@@ -1,12 +1,15 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import { CH } from '@shared/channels'
-import type { Api } from '@shared/api'
+import type { Api, DialogHandler } from '@shared/api'
 
 function subscribe(channel: string, cb: (...args: unknown[]) => void): () => void {
   const listener = (_e: Electron.IpcRendererEvent, ...args: unknown[]): void => cb(...args)
   ipcRenderer.on(channel, listener)
   return () => ipcRenderer.removeListener(channel, listener)
 }
+
+// 每个窗口独立处理提示，不再唤起系统模态窗口；界面未就绪时绝不批准危险操作。
+let showDialog: DialogHandler | undefined
 
 const api: Api = {
   onLookupStart: (cb) => subscribe(CH.LOOKUP_START, cb as never),
@@ -75,8 +78,12 @@ const api: Api = {
   openDataDir: () => ipcRenderer.invoke(CH.APP_OPEN_DATA_DIR),
   openExternal: (url) => ipcRenderer.invoke(CH.APP_OPEN_EXTERNAL, url),
 
-  confirm: (opts) => ipcRenderer.invoke(CH.UI_CONFIRM, opts),
-  alert: (message, detail) => ipcRenderer.invoke(CH.UI_ALERT, message, detail),
+  onDialog: (handler) => {
+    showDialog = handler
+    return () => { if (showDialog === handler) showDialog = undefined }
+  },
+  confirm: (options) => showDialog?.(options, false) ?? Promise.resolve(false),
+  alert: async (message, detail) => { await showDialog?.({ message, detail }, true) }
 }
 
 contextBridge.exposeInMainWorld('api', api)

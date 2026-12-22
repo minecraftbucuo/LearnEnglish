@@ -340,14 +340,17 @@ function EntryDetail({
   }
   async function remove(): Promise<void> {
     const ok = await window.api.confirm({
-      message: `确定删除「${entry.text.slice(0, 30)}」吗？`,
-      detail: '该词条的讲解、追问记录与复习进度会一并删除，无法恢复。',
+      kind: 'delete', message: '删除词条？', subject: entry.text,
+      detail: '讲解、笔记、追问记录和复习进度也将删除。此操作无法撤销。',
       okLabel: '删除'
     })
     if (!ok) return
-    await window.api.entryDelete(entry.id)
-    onClose()
-    await onChanged()
+    try {
+      await window.api.entryDelete(entry.id)
+      onClose()
+    } catch (err) {
+      await window.api.alert('删除词条失败', String(err))
+    }
   }
   async function ask(): Promise<void> {
     const q = chatQ.trim()
@@ -361,9 +364,17 @@ function EntryDetail({
       setPending((p) => p?.chatId === chatId ? { ...p, error: String(err) } : p)
     }
   }
-  async function delChat(id: number): Promise<void> {
-    await window.api.entryChatDelete(id)
-    setChats((cs) => cs.filter((c) => c.id !== id))
+  async function delChat(chat: EntryChat): Promise<void> {
+    if (!await window.api.confirm({
+      kind: 'delete', message: '删除这条问答？', subject: chat.question,
+      detail: '问题和回答将一并删除，其他记录不受影响。', okLabel: '删除'
+    })) return
+    try {
+      await window.api.entryChatDelete(chat.id)
+      setChats((cs) => cs.filter((c) => c.id !== chat.id))
+    } catch (err) {
+      await window.api.alert('删除问答失败', String(err))
+    }
   }
   /** 重新调用 AI 查询：流式显示在下方卡片，完成后覆盖讲解缓存并刷新词条 */
   async function requery(): Promise<void> {
@@ -580,7 +591,7 @@ function EntryDetail({
                   </div>
                   <button
                     title="删除这条问答"
-                    onClick={() => void delChat(c.id)}
+                    onClick={() => void delChat(c)}
                     className="shrink-0 text-zinc-600 transition hover:text-red-400"
                   >
                   <Trash2 size={14}/>

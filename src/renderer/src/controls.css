@@ -117,3 +117,82 @@
   transform: scale(1.15);
   box-shadow: 0 0 0 4px #0ca38c26;
 }
+
+.modal-shade {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  background: rgb(4 9 13 / 58%);
+  transition: opacity .19s ease;
+}
+.light .modal-shade { background: rgb(16 32 39 / 34%); }
+.modal-shade:is([data-starting-style], [data-ending-style]) { opacity: 0; }
+.modal-panel {
+  --action: var(--accent);
+  --fill: #087867;
+  position: fixed;
+  left: 50%;
+  top: 50%;
+  translate: -50% -50%;
+  z-index: 61;
+  width: min(408px, calc(100% - 32px));
+  max-height: calc(100% - 32px);
+  overflow-y: auto;
+  padding: 22px;
+  border: 1px solid var(--color-zinc-700);
+  border-radius: 8px;
+  background: var(--color-zinc-900);
+  color: var(--color-zinc-100);
+  box-shadow: var(--shadow);
+  outline: none;
+  transition: transform .28s var(--ease-pop), opacity .16s ease;
+}
+.modal-panel[data-danger] { --action: var(--color-red-400); --fill: #c73549; }
+.modal-panel[data-starting-style] { transform: translateY(16px) scale(.94); opacity: 0; }
+.modal-panel[data-ending-style] { transform: translateY(6px) scale(.97); opacity: 0; transition: all .14s ease-in; }
+.modal-shade[data-ending-style] { transition-duration: .14s; }
+.modal-icon {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  flex: none;
+  border-radius: 50%;
+  color: var(--action);
+  background-color: color-mix(in srgb, var(--action) 13%, transparent);
+}
+.modal-detail {
+  font-size: 14px;
+  line-height: 1.7;
+  margin-top: 16px;
+  color: var(--color-zinc-400);
+  text-wrap: pretty;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.modal-detail:empty { display: none; }
+.modal-subject {
+  padding: 8px 12px;
+  margin-bottom: 12px;
+  max-height: 22vh;
+  overflow-y: auto;
+  color: var(--color-zinc-100);
+  background: var(--subtle);
+  border-radius: 6px;
+  font-size: 15px;
+  font-weight: 500;
+}
+.modal-action {
+  min-width: 84px;
+  height: 36px;
+  padding: 0 16px;
+  border-radius: 6px;
+  font-size: 14px;
+  font-weight: 500;
+  background: var(--color-zinc-800);
+  transition: background-color .16s, transform .16s;
+}
+.modal-action:hover { background: var(--color-zinc-700); }
+.confirm-action { background: var(--fill); color: white; }
+.confirm-action:hover { background: color-mix(in srgb, var(--fill) 88%, black); }
+.modal-action:active { transform: scale(.96); }

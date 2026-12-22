@@ -19,6 +19,16 @@ import type {
   ReviewStats
 } from './types'
 
+export interface DialogOptions {
+  message: string
+  detail?: string
+  subject?: string
+  okLabel?: string
+  kind?: 'delete' | 'reset'
+}
+
+export type DialogHandler = (options: DialogOptions, alertOnly: boolean) => Promise<boolean>
+
 export interface AiChunkPayload {
   lookupId: string
   delta: string
@@ -142,15 +152,9 @@ export interface Api {
   screenshotConfirm(rect: SelectionRect): Promise<void>
   screenshotCancel(): Promise<void>
 
-  // ---- 系统对话框 ----
-  /** 二次确认（替代 window.confirm：渲染层原生模态会让输入框失去聚焦） */
-  confirm(opts: {
-    message: string
-    detail?: string
-    okLabel?: string
-    cancelLabel?: string
-  }): Promise<boolean>
-  /** 提示框（替代 window.alert） */
+  // ---- 当前窗口内的对话框 ----
+  onDialog(handler: DialogHandler): Unsubscribe
+  confirm(opts: DialogOptions): Promise<boolean>
   alert(message: string, detail?: string): Promise<void>
 
   // ---- 窗口 ----

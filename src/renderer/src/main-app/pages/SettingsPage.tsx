@@ -371,7 +371,12 @@ function ProviderList({
     onChange(providers, id)
   }
 
-  function remove(id: string): void {
+  async function remove({ id, name }: ProviderConfig): Promise<void> {
+    if (!await window.api.confirm({
+      kind: 'delete', message: '删除供应商？', subject: name,
+      detail: '将移除这项服务的本地配置和 API Key，已保存的查词记录不受影响。', okLabel: '删除'
+    })) return
+    if (editing?.id === id) setEditing(null)
     const next = providers.filter((x) => x.id !== id)
     onChange(next, activeId === id ? (next[0]?.id ?? '') : activeId)
   }
@@ -417,7 +422,7 @@ function ProviderList({
               <MiniBtn onClick={() => void test(p, false)}>测试文字</MiniBtn>
               {p.visionModel && <MiniBtn onClick={() => void test(p, true)}>测试视觉</MiniBtn>}
               <MiniBtn onClick={() => setEditing({ ...p })}>编辑</MiniBtn>
-              <MiniBtn danger onClick={() => remove(p.id)}>
+              <MiniBtn danger onClick={() => void remove(p)}>
                 删除
               </MiniBtn>
             </div>
@@ -657,8 +662,12 @@ function PromptCardsSection({
     setCardsLocal(cards.map((c) => (c.id === id ? { ...c, ...patch } : c)))
   }
 
-  function removeCard(id: string): void {
-    setCardsLocal(cards.filter((c) => c.id !== id))
+  async function removeCard(card: PromptCard): Promise<void> {
+    if (!await window.api.confirm({
+      kind: 'delete', message: '删除要求卡？', subject: draftOf(card, 'title'),
+      detail: '这张自定义要求卡的内容将无法恢复。', okLabel: '删除'
+    })) return
+    setCardsLocal(cards.filter((c) => c.id !== card.id))
   }
 
   function addCard(): void {
@@ -668,11 +677,15 @@ function PromptCardsSection({
     ])
   }
 
-  function resetKind(): void {
+  async function resetCards(all: boolean): Promise<void> {
+    if (!await window.api.confirm({
+      kind: 'reset', message: all ? '还原全部提示词？' : `还原「${PROMPT_KIND_LABELS[kind]}」提示词？`,
+      detail: '自定义内容和启用状态将恢复为默认值，此操作无法撤销。', okLabel: '还原默认'
+    })) return
     setDrafts({})
     const next: PromptCardSet = { ...(settings.promptCards ?? {}) }
     delete next[kind]
-    void save({ promptCards: next })
+    void save({ promptCards: all ? {} : next })
   }
 
   return (
@@ -696,9 +709,9 @@ function PromptCardsSection({
           </button>
         ))}
         <span className="flex-1" />
-        {customized && <MiniBtn onClick={resetKind}>还原本组默认</MiniBtn>}
+        {customized && <MiniBtn onClick={() => void resetCards(false)}>还原本组默认</MiniBtn>}
         {settings.promptCards && Object.keys(settings.promptCards).length > 0 && (
-          <MiniBtn danger onClick={() => void save({ promptCards: {} })}>
+          <MiniBtn danger onClick={() => void resetCards(true)}>
             一键全部还原默认
           </MiniBtn>
         )}
@@ -743,7 +756,7 @@ function PromptCardsSection({
                 )}
                 <span className="flex-1" />
                 {isCustom && (
-                  <MiniBtn danger onClick={() => removeCard(card.id)}>
+                  <MiniBtn danger onClick={() => void removeCard(card)}>
                     删除
                   </MiniBtn>
                 )}

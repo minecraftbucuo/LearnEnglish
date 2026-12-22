@@ -380,7 +380,7 @@ function ReviewSession({
     const onKey = (e: KeyboardEvent): void => {
       if (e.defaultPrevented || e.isComposing || e.repeat || e.ctrlKey || e.altKey || e.metaKey) return
       if (e.target instanceof HTMLElement &&
-        (e.target.isContentEditable || e.target.closest('input, textarea, select, [role="dialog"]'))) return
+        (e.target.isContentEditable || e.target.closest('input, textarea, [role="combobox"], [role="dialog"]'))) return
       // ← 回到上一张重新评分；→ 保持上一次的选择进入下一张
       //（拼写输入框内由输入框拦截按键，不会到这里）
       if (e.key === 'ArrowLeft') {
