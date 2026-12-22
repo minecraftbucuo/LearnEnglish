@@ -38,6 +38,7 @@ const chatStreams = new Map<
   { entryId: number; question: string; controller: AbortController; sender: Electron.WebContents }
 >()
 import { registerShortcuts } from './shortcuts'
+import { rebuildTrayMenu } from './tray'
 import { beginModalDialog, broadcast, endModalDialog, hidePopup, showMainWindow } from './windows'
 import {
   abortAi,
@@ -209,9 +210,15 @@ export function registerIpc(): void {
   // ---- 设置 ----
   ipcMain.handle(CH.SETTINGS_GET, () => getSettings())
   ipcMain.handle(CH.SETTINGS_SET, (_e, patch: Partial<AppSettings>) => {
+    if (patch.hotkeys) {
+      const failed = registerShortcuts({ ...getSettings().hotkeys, ...patch.hotkeys })
+      if (failed.length) {
+        registerShortcuts()
+        throw new Error('快捷键无效或已被占用，保留原设置：' + failed.join('、'))
+      }
+    }
     const next = setSettings(patch)
-    // 仅快捷键变化时才重注册，避免频繁保存设置导致快捷键瞬间失效
-    if (patch.hotkeys) registerShortcuts()
+    if (patch.hotkeys) rebuildTrayMenu()
     broadcast(CH.SETTINGS_CHANGED, next)
     return next
   })

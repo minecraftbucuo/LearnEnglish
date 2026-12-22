@@ -59,7 +59,10 @@ if (!gotLock) {
     createPopupWindow()
     createOverlayWindow()
     initTray()
-    registerShortcuts()
+    const failedKeys = registerShortcuts()
+    if (failedKeys.length) {
+      void dialog.showMessageBox({ type: 'warning', message: '部分快捷键不可用', detail: failedKeys.join('、') + ' 已被占用或无效，可在设置中更换。' })
+    }
 
     // 首次使用（未配置 AI）时打开设置页引导
     const s = getSettings()

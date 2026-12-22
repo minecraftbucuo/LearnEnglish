@@ -1,15 +1,16 @@
 import { globalShortcut } from 'electron'
 import { getSettings } from './settings'
+import type { HotkeyConfig } from '@shared/types'
 import { triggerLookup, triggerScreenshot } from './lookup'
 import { showMainWindow, restorePopup } from './windows'
 
-export function registerShortcuts(): void {
+export function registerShortcuts(hotkeys: HotkeyConfig = getSettings().hotkeys): string[] {
   unregisterShortcuts()
-  const { hotkeys } = getSettings()
+  const failed: string[] = []
   const map: Record<string, () => void> = {
     lookup: () => void triggerLookup(),
     screenshot: () => void triggerScreenshot(),
-    main: () => showMainWindow(),
+    main: () => showMainWindow('library'),
     recover: () => restorePopup()
   }
   for (const [action, key] of Object.entries(hotkeys)) {
@@ -17,9 +18,13 @@ export function registerShortcuts(): void {
     if (action === 'screenshot' && process.platform !== 'win32') continue // Linux 暂不支持截图查询
     const fn = map[action]
     if (!fn) continue
-    const ok = globalShortcut.register(key, fn)
-    if (!ok) console.warn(`[shortcuts] 快捷键 ${key}（${action}）注册失败，可能被其他应用占用`)
+    try {
+      if (globalShortcut.isRegistered(key) || !globalShortcut.register(key, fn)) failed.push(key)
+    } catch {
+      failed.push(key)
+    }
   }
+  return failed
 }
 
 export function unregisterShortcuts(): void {

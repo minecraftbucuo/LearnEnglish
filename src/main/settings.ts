@@ -69,7 +69,7 @@ export function setSettings(patch: Partial<AppSettings>): AppSettings {
     providers: patch.providers ?? current.providers
   }
   store.set(next)
-  applyAutostart(next)
+  if (current.autostart !== next.autostart) applyAutostart(next)
   return next
 }
 

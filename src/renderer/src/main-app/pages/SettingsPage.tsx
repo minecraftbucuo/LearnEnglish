@@ -72,10 +72,15 @@ export function SettingsPage(): React.JSX.Element {
     return <div className="flex h-full items-center justify-center text-sm text-zinc-500">加载中…</div>
 
   async function save(patch: Partial<AppSettings>): Promise<void> {
-    const next = await window.api.settingsSet(patch)
-    setSettings(next)
-    setSaved(true)
-    setTimeout(() => setSaved(false), 1500)
+    try {
+      const next = await window.api.settingsSet(patch)
+      setSettings(next)
+      setSaved(true)
+      setTimeout(() => setSaved(false), 1500)
+    } catch (err) {
+      setSaved(false)
+      await window.api.alert('设置未保存', String(err))
+    }
   }
 
   return (
@@ -118,7 +123,7 @@ export function SettingsPage(): React.JSX.Element {
               [
                 ['lookup', '查词（抓取选中文本）'],
                 ['screenshot', '截图查询'],
-                ['main', '打开主窗口'],
+                ['main', '打开生词本'],
                 ['recover', '找回查词弹窗']
               ] as const
             ).map(([key, label]) => (
