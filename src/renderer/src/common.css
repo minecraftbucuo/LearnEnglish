@@ -2,22 +2,71 @@
 
 html {
   color-scheme: dark;
+  --color-zinc-950: #141719;
+  --color-zinc-900: #1b1f22;
+  --color-zinc-800: #2c3236;
+  --color-zinc-700: #40494e;
+  --color-zinc-600: #899499;
+  --color-zinc-500: #9da7ac;
+  --color-zinc-400: #b4bdc2;
+  --color-teal-300: #65dfc3;
+  --accent: #65dfc3;
+  --subtle: #242a2d;
 }
 
-/* 白色主题：反转 zinc 灰阶变量（Tailwind v4 工具类引用这些变量） */
 html.light {
   color-scheme: light;
-  --color-zinc-950: #f6f6f7;
+  --color-zinc-950: #f8fafb;
   --color-zinc-900: #ffffff;
-  --color-zinc-800: #e4e4e7;
-  --color-zinc-700: #d4d4d8;
-  --color-zinc-600: #9d9da7;
-  --color-zinc-500: #6b6b76;
-  --color-zinc-400: #52525b;
+  --color-zinc-800: #e2e7ea;
+  --color-zinc-700: #cfd7db;
+  --color-zinc-600: #65717a;
+  --color-zinc-500: #5e6973;
+  --color-zinc-400: #54606a;
   --color-zinc-300: #3f3f46;
   --color-zinc-200: #27272a;
   --color-zinc-100: #18181b;
+  --color-teal-300: #087564;
+  --color-teal-400: #067363;
+  --color-sky-300: #1968a3;
+  --color-sky-400: #1268aa;
+  --color-emerald-300: #137952;
+  --color-amber-300: #965a08;
+  --color-amber-200: #945400;
+  --color-orange-300: #b44c12;
+  --color-red-300: #bd3545;
+  --color-red-400: #c93343;
+  --color-violet-300: #6f4cbd;
+  --accent: #087564;
+  --subtle: #f2f5f6;
 }
+
+button:not(:disabled), summary, select, input[type='checkbox'] { cursor: pointer; }
+button:disabled { cursor: not-allowed; }
+button:focus-visible, summary:focus-visible, select:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.tool {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 6px;
+  color: var(--color-zinc-400);
+  transition: color .15s, background-color .15s;
+}
+.tool:hover:not(:disabled) { color: var(--accent); background: var(--subtle); }
+.tool:disabled { opacity: .4; }
+.tool svg { width: 17px; height: 17px; }
+.tool[aria-pressed='true'] { color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.tool.danger:hover { color: var(--color-red-400); }
+.word-title { font-family: Georgia, 'Microsoft YaHei', serif; overflow-wrap: anywhere; }
+.study-progress { display: block; width: 100%; height: 7px; appearance: none; }
+.study-progress::-webkit-progress-bar { background: var(--color-zinc-800); border-radius: 4px; }
+.study-progress::-webkit-progress-value { background: #0bad91; border-radius: 4px; }
 
 html,
 body,
@@ -31,8 +80,8 @@ body,
 
 /* AI 讲解 Markdown 正文 */
 .md-body {
-  font-size: 13.5px;
-  line-height: 1.7;
+  font-size: 14px;
+  line-height: 1.8;
   color: var(--color-zinc-200, #e4e4e7);
   word-break: break-word;
   user-select: text;
@@ -42,7 +91,7 @@ body,
   font-size: 14px;
   font-weight: 700;
   margin: 1em 0 0.4em;
-  color: #14b8a6;
+  color: var(--accent);
   display: flex;
   align-items: center;
   gap: 6px;
@@ -75,7 +124,7 @@ body,
   margin: 0.25em 0;
 }
 .md-body strong {
-  color: #0d9488;
+  color: var(--accent);
   font-weight: 600;
 }
 .md-body code {

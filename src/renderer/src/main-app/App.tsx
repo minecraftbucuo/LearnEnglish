@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { BookOpenCheck, Library, ChartNoAxesColumn, Settings2, Info, type LucideIcon } from 'lucide-react'
 import iconUrl from '../assets/icon.png'
 import type { ReviewWordStatus } from '@shared/types'
 import { LibraryPage } from './pages/LibraryPage'
@@ -9,15 +10,16 @@ import { Updates, useUpdates } from './Updates'
 
 export type Tab = 'library' | 'review' | 'stats' | 'settings'
 
-const TABS: { key: Tab; icon: string; label: string }[] = [
-  { key: 'review', icon: '🎯', label: '学习' },
-  { key: 'library', icon: '📚', label: '生词本' },
-  { key: 'stats', icon: '📊', label: '统计' },
-  { key: 'settings', icon: '⚙️', label: '设置' }
+const TABS: { key: Tab; icon: LucideIcon; label: string }[] = [
+  { key: 'review', icon: BookOpenCheck, label: '今日学习' },
+  { key: 'library', icon: Library, label: '生词本' },
+  { key: 'stats', icon: ChartNoAxesColumn, label: '学习统计' },
+  { key: 'settings', icon: Settings2, label: '设置' }
 ]
 
 export default function App(): React.JSX.Element {
-  const [tab, setTab] = useState<Tab>('library')
+  const [tab, setTab] = useState<Tab>('review')
+  const [wordId, setWordId] = useState<number>()
   const [refreshKey, setRefreshKey] = useState(0)
   // 从学习页数据卡点进生词本时携带的学习状态筛选
   const [libraryStatus, setLibraryStatus] = useState<ReviewWordStatus | undefined>(undefined)
@@ -34,14 +36,15 @@ export default function App(): React.JSX.Element {
     return () => window.removeEventListener('keydown', onKey)
   }, [aboutOpen])
 
-  function openWords(status: ReviewWordStatus): void {
+  function openWords(status?: ReviewWordStatus, id?: number): void {
+    setWordId(id)
     setLibraryStatus(status)
     setTab('library')
     setRefreshKey((k) => k + 1)
   }
   const [sidebarWidth, setSidebarWidth] = useState<number>(() => {
     const v = Number(localStorage.getItem('le_sidebar_width'))
-    return v >= 140 && v <= 300 ? v : 176
+    return v >= 168 && v <= 260 ? v : 188
   })
   const draggingRef = useRef(false)
   const widthRef = useRef(sidebarWidth)
@@ -57,7 +60,7 @@ export default function App(): React.JSX.Element {
   useEffect(() => {
     const onMove = (e: MouseEvent): void => {
       if (!draggingRef.current) return
-      const w = Math.min(Math.max(e.clientX, 140), 300)
+      const w = Math.min(Math.max(e.clientX, 168), 260)
       widthRef.current = w
       setSidebarWidth(w)
     }
@@ -83,42 +86,36 @@ export default function App(): React.JSX.Element {
         className="flex shrink-0 flex-col border-r border-zinc-800 bg-zinc-900"
         style={{ width: sidebarWidth }}
       >
-        <div className="flex items-center gap-2 px-4 pb-3 pt-5">
+        <div className="flex items-center gap-2 px-4 pb-2 pt-6">
           <img src={iconUrl} alt="LearnEnglish" className="h-8 w-8 rounded-lg" />
           <div className="text-sm font-semibold text-zinc-100">LearnEnglish</div>
         </div>
-        <nav className="mt-2 flex-1 space-y-1 px-2.5">
-          {TABS.map((t) => (
-            <button
-              key={t.key}
+        <nav className="mt-6 flex flex-1 flex-col gap-1.5 px-3 pb-3">
+          {TABS.map(({ key, icon: Icon, label }) => (
+            <button key={key} aria-current={tab === key ? 'page' : undefined}
               onClick={() => {
-                setTab(t.key)
-                if (t.key === 'library') setLibraryStatus(undefined)
-                setRefreshKey((k) => k + 1)
+                if (key === 'library') openWords()
+                else setTab(key)
               }}
-              className={`flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-sm transition ${
-                tab === t.key
-                  ? 'bg-teal-500/10 font-medium text-teal-300'
-                  : 'text-zinc-400 hover:bg-zinc-800 hover:text-zinc-200'
-              }`}
-            >
-              <span>{t.icon}</span>
-              {t.label}
+              className={`flex items-center gap-3 rounded-md px-3 py-2.5 text-sm transition ${
+                tab === key ? 'bg-teal-500/10 font-semibold text-teal-300' : 'text-zinc-400 hover:bg-zinc-800/70'
+              } ${key === 'settings' ? 'mt-auto' : ''}`}>
+              <Icon size={18} />{label}
             </button>
           ))}
         </nav>
         <button
           onClick={() => setAboutOpen(true)}
           title="关于与更新"
-          className="cursor-pointer px-4 pb-4 pt-1 text-left text-[11px] text-zinc-600 transition hover:text-zinc-300"
+          className="mx-4 mb-3 flex items-center gap-2 border-t border-zinc-800 px-2 pt-3 text-xs text-zinc-500 hover:text-teal-300"
         >
-          v{__APP_VERSION__} · {updates.version ? <span className="text-teal-500">有新版本</span> : '关于与更新'}
+          <Info size={14}/> v{__APP_VERSION__} {updates.version && <span className="text-teal-300">有新版本</span>}
         </button>
       </aside>
 
       {/* 拖拽分隔条 */}
       <div
-        className="w-1.5 shrink-0 cursor-col-resize bg-zinc-800/60 transition-colors hover:bg-teal-500/60"
+        className="relative -mx-0.5 w-1 shrink-0 cursor-col-resize transition-colors hover:bg-teal-500/50"
         onMouseDown={(e) => {
           e.preventDefault()
           draggingRef.current = true
@@ -129,7 +126,7 @@ export default function App(): React.JSX.Element {
 
       {/* 内容区 */}
       <main className="min-w-0 flex-1 overflow-hidden">
-        {tab === 'library' && <LibraryPage key={refreshKey} initialStatus={libraryStatus} />}
+        {tab === 'library' && <LibraryPage key={refreshKey} initialStatus={libraryStatus} initialId={wordId} />}
         {/* 学习页常驻挂载：切走再切回，进行中的会话不重置 */}
         <div className={`h-full ${tab === 'review' ? '' : 'hidden'}`}>
           <ReviewPage active={tab === 'review' && !aboutOpen} onOpenWords={openWords} />

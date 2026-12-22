@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { ArrowLeft, ArrowRight, ArrowUpRight, CheckCircle2, ChevronLeft, ChevronRight, Flame, Headphones, Keyboard, Layers, Undo2, Volume2 } from 'lucide-react'
 import type {
+  Entry,
   Rating,
   ReviewCard,
   ReviewMode,
@@ -7,14 +9,24 @@ import type {
   ReviewStats,
   ReviewWordStatus
 } from '@shared/types'
-import { isZhText, speak } from '../../utils'
+import { fmtDateTime, isZhText, speak } from '../../utils'
 import { prepareSpeech, stopSpeech } from '../../speech'
 import { EmText } from '../../components/EmText'
 import { Md } from '../../components/Md'
 
 type Phase = 'idle' | 'session' | 'done'
 
-type SessionCard = ReviewCard & { relearn?: boolean }
+type SessionCard = ReviewCard & { relearn?: boolean; preview?: boolean }
+
+function studyCards(cards: ReviewCard[]): SessionCard[] {
+  const result: SessionCard[] = cards.filter((c) => !c.isNew)
+  const fresh = cards.filter((c) => c.isNew)
+  for (let i = 0; i < fresh.length; i += 4) {
+    const group = fresh.slice(i, i + 4)
+    result.push(...group.map((c) => ({ ...c, preview: true })), ...group)
+  }
+  return result
+}
 interface AnswerRecord {
   cardIndex: number
   entryId: number
@@ -28,7 +40,7 @@ export function ReviewPage({
   onOpenWords
 }: {
   active: boolean
-  onOpenWords: (status: ReviewWordStatus) => void
+  onOpenWords: (status?: ReviewWordStatus, id?: number) => void
 }): React.JSX.Element {
   const [phase, setPhase] = useState<Phase>('idle')
   const [mode, setMode] = useState<ReviewMode>('recall')
@@ -42,14 +54,18 @@ export function ReviewPage({
   const [queueInfo, setQueueInfo] = useState<ReviewQueue | null>(null)
   const [stats, setStats] = useState<ReviewStats | null>(null)
   const busy = useRef(false)
+  const [recent, setRecent] = useState<Entry[]>([])
   const [error, setError] = useState('')
   const version = useRef(0)
 
   const load = useCallback(async () => {
     const request = ++version.current
     try {
-      const [q, s] = await Promise.all([window.api.reviewQueue(), window.api.reviewStats()])
+      const [q, s, words] = await Promise.all([
+        window.api.reviewQueue(), window.api.reviewStats(), window.api.entriesList({ limit: 5 })
+      ])
       if (request !== version.current) return
+      setRecent(words.slice(0, 5))
       setQueueInfo(q)
       setStats(s)
       setError('')
@@ -78,13 +94,13 @@ export function ReviewPage({
     if (busy.current) return
     busy.current = true
     try {
-      const isPractice = kind === 'recall' || kind === 'spelling'
+      const isPractice = kind !== 'new' && kind !== 'daily'
       let cards: ReviewCard[]
       if (isPractice) {
         cards = await window.api.practiceQueue()
-        if (kind === 'spelling') {
+        if (kind !== 'recall') {
           cards = cards.filter(({ entry: e }) => e.type === 'word' && !isZhText(e.text) &&
-            (e.structured?.definitionZh || e.structured?.translation))
+            (kind === 'dictation' || e.structured?.definitionZh || e.structured?.translation))
         }
       } else {
         const q = await window.api.reviewQueue()
@@ -97,7 +113,8 @@ export function ReviewPage({
       }
       setMode(isPractice ? kind : 'recall')
       setPractice(isPractice)
-      setQueue(cards.slice(0, 20))
+      const batch = cards.slice(0, 20)
+      setQueue(isPractice ? batch : studyCards(batch))
       setIdx(0)
       setHistory([])
       setRedo(null)
@@ -111,7 +128,7 @@ export function ReviewPage({
 
   async function handleAnswer(rating: Rating, answerMode: ReviewMode, mastered = false): Promise<void> {
     const card = queue[idx]
-    if (!active || phase !== 'session' || !card || busy.current) return
+    if (!active || phase !== 'session' || !card || card.preview || busy.current) return
     busy.current = true
     try {
       const entryId = card.entry.id
@@ -174,58 +191,81 @@ export function ReviewPage({
     const newRemaining = queueInfo?.newRemaining ?? 0
     const due = queueInfo?.dueCount ?? 0
     const learned = stats?.learned ?? 0
+    const completed = stats?.reviewedToday ?? 0
+    const left = due + newRemaining
+    const progress = completed ? Math.round(100 * completed / (completed + left)) : 0
+    const today = new Date().toLocaleDateString('zh-CN', { month: 'long', day: 'numeric', weekday: 'long' })
     return (
-      <div className="flex h-full flex-col items-center justify-center gap-8 px-6">
-        {error && <button className="text-red-400" onClick={() => void load()}>读取失败，重试</button>}
-        {phase === 'done' && (
-          <div className="text-center text-sm">
-            本轮完成 · {new Set(history.map((h) => h.entryId)).size} 张 · 作答 {history.length} 次
-            <button onClick={() => void handleBack()} className="ml-4 text-teal-500">重评上一张</button>
+      <div className="h-full overflow-y-auto">
+        <div className="mx-auto max-w-5xl px-8 py-7">
+          <header className="flex items-center justify-between gap-3">
+            <div className="flex items-baseline gap-4">
+              <h1 className="text-xl font-semibold">今日学习</h1>
+              <span className="text-sm text-zinc-500">{today}</span>
+            </div>
+            <span className="flex items-center gap-2 text-sm text-zinc-400"><Flame size={17} className="text-orange-400"/>连续 {stats?.streakDays ?? 0} 天</span>
+          </header>
+          {error && <button className="mt-3 text-red-400" onClick={() => void load()}>读取失败，重试</button>}
+          {phase === 'done' && (
+            <div role="status" className="mt-4 flex items-center gap-2 bg-teal-500/10 px-4 py-3 text-sm text-teal-300">
+              <CheckCircle2 size={18} />本轮完成 · {new Set(history.map((h) => h.entryId)).size} 张 · 作答 {history.length} 次
+              <button onClick={() => void handleBack()} className="ml-auto flex items-center gap-2"><Undo2 size={15}/>重评上一张</button>
+            </div>
+          )}
+          <section className="mt-6 border-y border-zinc-800 py-6">
+            <div className="grid grid-cols-3 divide-x divide-zinc-800">
+              {([['due', '待复习', due, 'text-teal-300'], ['new', '可学新词', newRemaining, 'text-sky-400'], ['today', '今日新学', stats?.newToday ?? 0, 'text-zinc-100']] as const).map(([key, label, value, color]) => (
+                <button key={key} onClick={() => onOpenWords(key)} className="group text-left not-first:pl-7">
+                  <span className="flex items-center gap-2 text-sm text-zinc-400">{label}<ChevronRight size={14} className="transition group-hover:translate-x-1" /></span>
+                  <span className={`mt-1 block text-3xl font-semibold tabular-nums ${color}`}>{value}</span>
+                </button>
+              ))}
+            </div>
+            <div className="mt-6 flex items-center gap-6">
+              <div className="min-w-0 flex-1">
+                <div className="mb-2 flex justify-between gap-2 text-xs text-zinc-400">
+                  <span>今日已学 {completed} 张</span><span>{progress}%</span>
+                </div>
+                <progress max="100" value={progress} className="study-progress" />
+              </div>
+              <button onClick={() => left ? void start('daily') : onOpenWords()} className="flex h-11 items-center gap-4 rounded-md bg-teal-700 px-5 text-sm font-medium text-white hover:bg-teal-600">
+                {left ? '开始今日学习' : '打开生词本'}<ArrowRight size={17}/>
+              </button>
+            </div>
+            {left === 0 && <div className="mt-3 text-sm text-zinc-500">{queueInfo?.nextDue ? '下次复习 · ' + fmtDateTime(queueInfo.nextDue) : '当前没有待学的重点词条'}</div>}
+          </section>
+          <div className="mb-3 mt-6 flex items-center justify-between">
+            <h2 className="font-semibold">专项练习</h2>
+            {newRemaining > 0 && <button onClick={() => void start('new')} className="ml-auto mr-4 text-xs text-teal-300">只学习新词</button>}
+            <button onClick={() => onOpenWords('learned')} className="flex items-center gap-1 text-xs text-zinc-500 hover:text-teal-300">已学 {learned} 张 <ChevronRight size={14}/></button>
           </div>
-        )}
-        <div className="flex gap-4">
-          <button
-            onClick={() => onOpenWords('new')}
-            title="查看未学的新词"
-            className="w-36 cursor-pointer rounded-2xl border border-zinc-800 bg-zinc-900 px-4 py-5 text-center shadow-sm shadow-black/30 transition hover:border-sky-500/60 hover:bg-zinc-800/60"
-          >
-            <div className="text-3xl font-bold text-sky-400">{newRemaining}</div>
-            <div className="mt-1 text-xs text-zinc-500">可学新词</div>
-          </button>
-          <button
-            onClick={() => onOpenWords('due')}
-            className="w-36 rounded-lg border border-zinc-800 bg-zinc-900 px-4 py-5 text-center"
-          >
-            <div className="text-3xl font-bold text-zinc-200">{due}</div>
-            <div className="mt-1 text-xs text-zinc-500">待复习</div>
-          </button>
-          <button
-            onClick={() => onOpenWords('learned')}
-            title="查看所有已学的词"
-            className="w-36 cursor-pointer rounded-2xl border border-zinc-800 bg-zinc-900 px-4 py-5 text-center shadow-sm shadow-black/30 transition hover:border-teal-500/60 hover:bg-zinc-800/60"
-          >
-            <div className="text-3xl font-bold text-teal-400">{learned}</div>
-            <div className="mt-1 text-xs text-zinc-500">已学单词</div>
-          </button>
+          <div className="grid grid-cols-3 gap-3">
+            {([
+              ['recall', '识记练习', Layers, 'text-teal-300'], ['spelling', '拼写练习', Keyboard, 'text-sky-400'],
+              ['dictation', '听写练习', Headphones, 'text-orange-400']
+            ] as const).map(([kind, label, Icon, color]) => (
+              <button key={kind} onClick={() => void start(kind)} disabled={!learned}
+                className="flex items-center gap-3 rounded-lg border border-zinc-800 bg-zinc-900 px-4 py-4 text-sm font-medium transition enabled:hover:border-teal-500 disabled:opacity-50">
+                <Icon size={20} className={color} />{label}<ArrowUpRight size={15} className="ml-auto text-zinc-500" />
+              </button>
+            ))}
+          </div>
+          <div className="mb-2 mt-7 flex items-center justify-between">
+            <h2 className="font-semibold">最近查询</h2>
+            <button onClick={() => onOpenWords()} className="flex items-center gap-1 text-xs text-zinc-500 hover:text-teal-300">查看全部 <ChevronRight size={14}/></button>
+          </div>
+          {!recent.length && <div className="py-6 text-sm text-zinc-500">还没有查询记录</div>}
+          {recent.map((entry) => (
+            <div key={entry.id} className="flex items-center gap-3 border-b border-zinc-800 py-1.5">
+              <button className="tool" title="朗读" disabled={isZhText(entry.text)} onClick={() => speak(entry.text)}><Volume2 /></button>
+              <button onClick={() => onOpenWords(undefined, entry.id)} className="grid min-w-0 flex-1 grid-cols-[minmax(0,2fr)_minmax(0,3fr)_auto] items-center gap-3 py-1 text-left text-sm">
+                <span className="truncate font-medium">{entry.text}</span>
+                <span className="truncate text-zinc-500">{entry.structured?.definitionZh || entry.structured?.translation || entry.structured?.equivalents?.[0]?.en}</span>
+                <span className="text-xs text-zinc-500">{fmtDateTime(entry.updatedAt).slice(5)}</span>
+              </button>
+            </div>
+          ))}
         </div>
-        <div className="flex flex-col items-center gap-8">
-          <button onClick={() => void start('daily')} disabled={newRemaining + due === 0}
-            className="rounded-lg bg-teal-700 px-10 py-3 text-white disabled:opacity-50">
-            {newRemaining + due > 0 ? '开始今日学习' : '当前无待学任务'}
-          </button>
-          <div className="flex gap-4 text-sm text-zinc-300">
-            {newRemaining > 0 && <button onClick={() => void start('new')}>学习新词</button>}
-            {learned > 0 && <>
-              <button onClick={() => void start('recall')}>识记练习</button>
-              <button onClick={() => void start('spelling')}>拼写练习</button>
-            </>}
-          </div>
-        </div>
-        {learned === 0 && (stats?.starred ?? 0) === 0 && (
-          <div className="max-w-md text-center text-xs leading-6 text-zinc-500">
-            去查几个词并按 ⭐ 划入重点，就能开始积累单词。
-          </div>
-        )}
       </div>
     )
   }
@@ -243,6 +283,7 @@ export function ReviewPage({
       canForward={!!redo && redo.cardIndex === idx}
       onForward={handleForward}
       onAnswer={handleAnswer}
+      onContinue={() => { if (!busy.current) setIdx(idx + 1) }}
       onExit={() => { if (!busy.current) setPhase('idle') }}
     />
   )
@@ -252,9 +293,9 @@ export function ReviewPage({
 
 // 自评三档（默默背单词式）：认识 / 模糊 / 不认识，展示顺序与按键一致
 const SELF_RATINGS: { rating: Rating; label: string; color: string; key: string }[] = [
-  { rating: 3, label: '认识', color: 'bg-teal-600 hover:bg-teal-500', key: '1' },
-  { rating: 2, label: '模糊', color: 'bg-orange-600 hover:bg-orange-500', key: '2' },
-  { rating: 1, label: '不认识', color: 'bg-red-600 hover:bg-red-500', key: '3' }
+  { rating: 3, label: '认识', color: 'bg-teal-700 hover:bg-teal-600', key: '1' },
+  { rating: 2, label: '模糊', color: 'bg-amber-500/10 text-amber-300 hover:bg-amber-500/20', key: '2' },
+  { rating: 1, label: '不认识', color: 'bg-red-500/10 text-red-300 hover:bg-red-500/20', key: '3' }
 ]
 
 /** 把例句里的目标词（含常见屈折变化）挖空成 ＿＿＿；找不到目标词时返回原文不挖 */
@@ -280,6 +321,7 @@ function ReviewSession({
   canForward,
   onForward,
   onAnswer,
+  onContinue,
   onExit
 }: {
   active: boolean
@@ -292,10 +334,11 @@ function ReviewSession({
   canForward: boolean
   onForward: () => void
   onAnswer: (rating: Rating, mode: ReviewMode, mastered?: boolean) => Promise<void>
+  onContinue: () => void
   onExit: () => void
 }): React.JSX.Element {
   const card = cards[index]
-  const [flipped, setFlipped] = useState(false)
+  const [flipped, setFlipped] = useState(!!card.preview)
   const [spellingInput, setSpellingInput] = useState('')
   const [spellingStatus, setSpellingStatus] = useState<'typing' | 'correct' | 'wrong' | 'revealed'>(
     'typing'
@@ -311,17 +354,18 @@ function ReviewSession({
     .filter((v): v is string => !!v && v.length < 350)
     .map((v) => blankExample(v, entry.text)).find((v) => v.blanked)
   // 拼写只对「有释义的英文单词」生效；句子/中文词/无释义卡自动按识记翻面处理（否则无法作答会卡死）
-  const spellingEligible = entry.type === 'word' && !isZh && !!answerText
-  const spelling = mode === 'spelling' && spellingEligible
-  const recallLike = mode === 'recall' || !spellingEligible
+  const dictation = mode === 'dictation'
+  const spelling = mode !== 'recall' && entry.type === 'word' && !isZh && (!!answerText || dictation)
+  const recallLike = !spelling
 
   useEffect(() => {
     if (!active) return
-    if (!spelling) prepareSpeech(entry.text, 'review')
+    if (dictation) speak(entry.text)
+    else if (!spelling) prepareSpeech(entry.text, 'review')
     const next = cards[index + 1]
     if (next) prepareSpeech(next.entry.text, 'next')
     return stopSpeech
-  }, [active, spelling, entry.text, cards, index])
+  }, [active, spelling, dictation, entry.text, cards, index])
 
   // 拼写输入框：换卡后自动聚焦
   useEffect(() => {
@@ -331,9 +375,9 @@ function ReviewSession({
   // 卡片切换会卸载当前会话视图；切页时暂停，避免旧定时器跳过下一张。
   useEffect(() => {
     if (!active || spellingStatus !== 'correct') return
-    const timer = window.setTimeout(() => void onAnswer(3, 'spelling'), 650)
+    const timer = window.setTimeout(() => void onAnswer(3, mode), 650)
     return () => window.clearTimeout(timer)
-  }, [active, spellingStatus, onAnswer])
+  }, [active, spellingStatus, mode, onAnswer])
 
   useEffect(() => {
     if (!active) return
@@ -360,9 +404,11 @@ function ReviewSession({
       // 空格翻面仅识记类卡片（拼写模式的空格是输入内容）
       if (e.key === ' ' && recallLike) {
         e.preventDefault()
-        setFlipped((f) => !f)
+        if (card.preview) onContinue()
+        else setFlipped((f) => !f)
         return
       }
+      if (card.preview) return
       // 识记类：翻面后数字键自评（认识/模糊/不认识/熟记）
       if (recallLike) {
         const choice = SELF_RATINGS.find((r) => r.key === e.key)
@@ -389,7 +435,7 @@ function ReviewSession({
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [active, recallLike, mode, flipped, spellingStatus, canBack, onBack, canForward, onForward, onAnswer])
+  }, [active, recallLike, mode, flipped, spellingStatus, canBack, onBack, canForward, onForward, onAnswer, card.preview, onContinue])
 
   /** 忽略大小写、连续空白与末尾标点后比较 */
   function normalize(text: string): string {
@@ -419,7 +465,7 @@ function ReviewSession({
   }
 
   const showBack = recallLike ? flipped : spellingStatus === 'revealed'
-  const grading = recallLike ? flipped : spellingStatus === 'revealed'
+  const grading = showBack && !card.preview
   const showInput = spelling && (spellingStatus === 'typing' || spellingStatus === 'wrong')
 
   return (
@@ -431,7 +477,7 @@ function ReviewSession({
           className="shrink-0 rounded-md border border-zinc-700 px-2 py-1 text-xs text-zinc-400 transition hover:border-zinc-500 hover:text-zinc-100"
           title="退出本轮"
         >
-          ← 返回
+          <ArrowLeft size={17} />
         </button>
         <div className="h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-zinc-800">
           <div
@@ -443,7 +489,7 @@ function ReviewSession({
           {index + 1} / {cards.length}
         </span>
         {card.isNew && (
-          <span className="rounded bg-sky-500/15 px-1.5 py-0.5 text-[10px] text-sky-300">新卡</span>
+          <span className="rounded bg-sky-500/15 px-1.5 py-0.5 text-xs text-sky-300">{card.preview ? '初识' : '回忆'}</span>
         )}
         {card.relearn && (
           <span className="rounded bg-red-500/15 px-1.5 py-0.5 text-[10px] text-red-300">重学</span>
@@ -461,19 +507,21 @@ function ReviewSession({
           title="回到上一张重新评分（撤销刚才的评分与排期；键盘 ← 同）"
           className="w-12 shrink-0 self-center rounded-xl border border-zinc-800 py-4 text-lg text-zinc-500 transition enabled:hover:border-zinc-600 enabled:hover:bg-zinc-900 enabled:hover:text-zinc-200 disabled:cursor-not-allowed disabled:opacity-25"
         >
-          ⏪
+          <ChevronLeft className="mx-auto" size={20} />
         </button>
         {/* 卡片 */}
         <div
-          className="flex min-h-0 flex-1 cursor-pointer flex-col rounded-2xl border border-zinc-800 bg-zinc-900 shadow-lg shadow-black/30"
-          onClick={() => {
-            if (recallLike) setFlipped((f) => !f)
+          className={`flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto rounded-lg border border-zinc-800 bg-zinc-900 [overflow-wrap:anywhere] ${!showBack ? 'justify-safe-center' : ''} ${recallLike && !flipped ? 'cursor-pointer' : ''}`}
+          onClick={(e) => {
+            if (recallLike && !flipped && !(e.target as HTMLElement).closest('button') && !window.getSelection()?.toString()) setFlipped(true)
           }}
         >
-        <div className="flex flex-col items-center px-6 pb-4 pt-8">
+        <div className={`flex shrink-0 flex-col items-center px-6 pb-4 pt-8 ${showBack ? '' : 'my-auto'}`}>
           {spelling && !showBack ? (
             <>
-              <div className="text-center text-xs text-zinc-500">看释义，默写英文</div>
+              {dictation ? (
+                <button className="rounded-full bg-teal-500/10 p-5 text-teal-300 hover:bg-teal-500/20" title="再听一次" onClick={() => speak(entry.text)}><Volume2 size={28} /></button>
+              ) : <>
               <div className="mt-3 select-text text-center text-xl font-medium text-zinc-100">
                 {s?.pos && <span className="mr-1.5 text-teal-300">{s.pos}</span>}
                 {answerText}
@@ -483,6 +531,7 @@ function ReviewSession({
                   {blank.text}
                 </div>
               )}
+              </>}
               {showInput && (
                 <div
                   className="mt-7 flex w-full max-w-sm flex-col items-center gap-2.5"
@@ -529,13 +578,14 @@ function ReviewSession({
                 <div className="mt-3 text-center text-sm text-red-400">不对，再想想（回车重试）</div>
               )}
               {spellingStatus === 'correct' && (
-                <div className="mt-3 text-sm text-teal-400">✅ 拼写正确</div>
+                <div className="mt-3 flex items-center gap-2 text-sm text-teal-300"><CheckCircle2 size={16}/>拼写正确</div>
               )}
             </>
           ) : (
             <>
-              <div className="select-text text-center text-2xl font-semibold text-zinc-100">
+              <div className={`word-title select-text text-center font-semibold text-zinc-100 ${entry.text.length > 30 ? 'text-xl' : 'text-4xl'}`}>
                 {entry.text}
+                {!isZh && <button className="tool ml-2 align-middle" title="朗读" onClick={() => speak(entry.text)}><Volume2 /></button>}
               </div>
               {showBack && spelling && (s?.phonetic || s?.pos) && (
                 <div className="mt-2 select-text text-sm text-zinc-500">
@@ -562,31 +612,16 @@ function ReviewSession({
           )}
 
           {recallLike && !flipped && (
-            <div className="mt-5 text-xs text-zinc-600">点击卡片或按空格显示答案</div>
+            <button className="mt-8 rounded-md bg-teal-700 px-8 py-2.5 text-sm font-medium text-white hover:bg-teal-600" onClick={() => setFlipped(true)}>显示答案</button>
           )}
         </div>
 
         {/* 背面内容 */}
         {showBack && (
-          <div className="min-h-0 flex-1 overflow-y-auto border-t border-zinc-800 px-6 py-4">
-            <div className="mb-3 flex justify-center gap-2">
-              {!isZh && (
-                <button
-                  onClick={(e) => {
-                    e.stopPropagation()
-                    speak(entry.text)
-                  }}
-                  className="rounded-md bg-zinc-800 px-2.5 py-1 text-xs text-zinc-300 hover:bg-zinc-700"
-                >
-                  🔊 朗读
-                </button>
-              )}
-            </div>
-            {entry.markdown ? (
-              /* 和查询弹窗同一份完整讲解 */
-              <Md>{entry.markdown}</Md>
-            ) : s ? (
+          <div className="border-t border-zinc-800 px-6 py-5">
+            {s && (answerText || s.equivalents?.length) ? (
               <div className="space-y-3">
+                {s.equivalents?.map((v) => <div key={v.en} className="text-center">{v.en} <button className="tool align-middle" title="朗读" onClick={() => speak(v.en)}><Volume2 /></button></div>)}
                 {(s.phonetic || s.pos || s.definitionZh) && (
                   <div className="text-center">
                     {s.phonetic && <span className="mr-2 text-zinc-500">{s.phonetic}</span>}
@@ -601,12 +636,14 @@ function ReviewSession({
                     <EmText text={s.translation} />
                   </div>
                 )}
+                {entry.context && <p className="select-text text-sm leading-6 text-zinc-300">{entry.context}</p>}
                 {s.examples && s.examples.length > 0 && (
-                  <div className="rounded-xl bg-zinc-800/60 px-4 py-3">
+                  <div className="border-l-2 border-teal-600 px-4 py-1">
                     {s.examples.slice(0, 2).map((ex, i) => (
                       <div key={i} className="mb-1.5 last:mb-0">
                         <div className="select-text text-[13px] text-zinc-300">
                           <EmText text={ex.en} />
+                          <button className="tool ml-1 align-middle" title="朗读例句" onClick={() => speak(ex.en)}><Volume2 /></button>
                         </div>
                         <div className="text-xs text-zinc-500">
                           <EmText text={ex.zh} boldClass="font-medium" />
@@ -629,8 +666,12 @@ function ReviewSession({
                     ))}
                   </div>
                 )}
+                {entry.markdown && <details className="border-t border-zinc-800 pt-3">
+                  <summary className="mb-3 text-sm text-zinc-400">完整讲解</summary>
+                  <Md>{entry.markdown}</Md>
+                </details>}
               </div>
-            ) : (
+            ) : entry.markdown ? <Md>{entry.markdown}</Md> : (
               <div className="py-6 text-center text-sm text-zinc-600">
                 这条重点还没有讲解，去生词本查看详情或重新查询。
               </div>
@@ -649,21 +690,25 @@ function ReviewSession({
           title="保持上一次的选择，进入下一张（键盘 → 同）"
           className="w-12 shrink-0 self-center rounded-xl border border-zinc-800 py-4 text-lg text-zinc-500 transition enabled:hover:border-zinc-600 enabled:hover:bg-zinc-900 enabled:hover:text-zinc-200 disabled:cursor-not-allowed disabled:opacity-25"
         >
-          ⏩
+          <ChevronRight className="mx-auto" size={20} />
         </button>
       </div>
 
       {/* 自评区：识记类三档 + 熟记；拼写不会拼后不追问，直接「下一个」（记不认识回队尾）或熟记 */}
+      {card.preview && (
+        <button onClick={onContinue} className="mx-auto mt-4 flex h-12 items-center gap-4 rounded-md bg-teal-700 px-8 text-sm text-white hover:bg-teal-600">
+          {cards[index + 1]?.preview ? '下一个新词' : '开始回忆'} <ArrowRight size={16}/>
+        </button>
+      )}
       {grading && recallLike && (
-        <div className="mt-4 flex justify-center gap-2.5">
+        <div className="mx-auto mt-4 grid w-full max-w-2xl grid-cols-4 gap-2.5">
           {SELF_RATINGS.map((r) => (
             <button
               key={r.rating}
               onClick={() => void onAnswer(r.rating, mode)}
-              className={`flex items-center gap-2 rounded-xl px-6 py-2.5 text-sm font-medium text-white shadow-sm transition ${r.color}`}
+              className={`flex h-14 flex-col items-center justify-center rounded-md text-sm font-medium transition ${r.color} ${r.rating === 3 ? 'text-white' : ''}`}
             >
-              <span className="rounded bg-white/25 px-1.5 text-xs">{r.key}</span>
-              {r.label}
+              <span>{r.label}</span>
               {!practice && !card.relearn && card.intervals && (
                 <small>{intervalLabel(card.intervals[r.rating])}</small>
               )}
@@ -672,9 +717,8 @@ function ReviewSession({
           <button
             onClick={() => void onAnswer(3, mode, true)}
             title="标记熟记：这个词条以后不再进入任何复习"
-            className="flex items-center gap-2 rounded-xl bg-zinc-600 px-5 py-2.5 text-sm font-medium text-white shadow-sm transition hover:bg-zinc-500"
+            className="rounded-md border border-zinc-700 text-sm font-medium text-zinc-300 hover:bg-zinc-800"
           >
-            <span className="rounded bg-white/25 px-1.5 text-xs">4</span>
             熟记
           </button>
         </div>

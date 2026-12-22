@@ -4,7 +4,7 @@ export type EntryType = 'word' | 'sentence'
 export type EntrySource = 'selection' | 'manual'
 export type Rating = 1 | 2 | 3 // 不认识 / 模糊 / 认识
 /** 复习方式：识记（看词忆义）/ 拼写（看义写词）。同一条进度，只是出题形式不同 */
-export type ReviewMode = 'recall' | 'spelling'
+export type ReviewMode = 'recall' | 'spelling' | 'dictation'
 
 export interface StructuredData {
   type?: EntryType

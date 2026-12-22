@@ -16,11 +16,15 @@ export function StatsPage(): React.JSX.Element {
       <h1 className="mb-5 text-base font-semibold text-zinc-100">学习统计</h1>
 
       {/* 核心指标 */}
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-        <HeroCard icon="📚" value={stats.learned} label="已学单词" accent="text-teal-300" glow="from-teal-500/15" />
-        <HeroCard icon="🔥" value={stats.streakDays} label="连续打卡（天）" accent="text-orange-300" glow="from-orange-500/15" />
-        <HeroCard icon="🏆" value={stats.mastered} label="已掌握（≥21天）" accent="text-emerald-300" glow="from-emerald-500/15" />
-        <HeroCard icon="⚡" value={stats.reviewedToday} label="今日正式学习" accent="text-sky-300" glow="from-sky-500/15" />
+      <div className="grid grid-cols-4 divide-x divide-zinc-800 border-y border-zinc-800 py-5">
+        {([
+          ['已学词条', stats.learned, 'text-teal-300'], ['连续打卡（天）', stats.streakDays, 'text-orange-300'],
+          ['已掌握（≥21天）', stats.mastered, 'text-emerald-300'], ['今日正式学习', stats.reviewedToday, 'text-sky-300']
+        ] as const).map(([label, value, color]) => (
+          <div key={label} className="pl-4"><div className="text-xs text-zinc-400">{label}</div>
+            <div className={`mt-1 text-2xl font-semibold tabular-nums ${color}`}>{value}</div>
+          </div>
+        ))}
       </div>
 
       <div className="mt-4 grid grid-cols-1 gap-4 xl:grid-cols-3">
@@ -72,32 +76,6 @@ export function StatsPage(): React.JSX.Element {
       <div className="mt-5 rounded-xl bg-zinc-900 px-4 py-3 text-xs leading-6 text-zinc-500 ring-1 ring-zinc-800">
         今日新学 {stats.newToday} 张 · 正式学习 {stats.reviewedToday} 张（去重） · 额外练习 {stats.practiceToday} 次
       </div>
-    </div>
-  )
-}
-
-// ---------- 核心指标卡 ----------
-
-function HeroCard({
-  icon,
-  value,
-  label,
-  accent,
-  glow
-}: {
-  icon: string
-  value: number
-  label: string
-  accent: string
-  glow: string
-}): React.JSX.Element {
-  return (
-    <div
-      className={`rounded-2xl border border-zinc-800 bg-gradient-to-br ${glow} to-transparent px-4 py-4 shadow-sm shadow-black/30 transition hover:border-zinc-700`}
-    >
-      <div className="text-xl">{icon}</div>
-      <div className={`mt-2 text-3xl font-bold tabular-nums ${accent}`}>{value}</div>
-      <div className="mt-1 text-[11px] text-zinc-500">{label}</div>
     </div>
   )
 }

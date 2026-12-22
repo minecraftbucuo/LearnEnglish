@@ -7,12 +7,16 @@ import { Md } from '../../components/Md'
 type TypeFilter = EntryType | 'all'
 
 export function LibraryPage({
-  initialStatus
+  initialStatus, initialId
 }: {
   initialStatus?: ReviewWordStatus
+  initialId?: number
 }): React.JSX.Element {
   const [entries, setEntries] = useState<Entry[]>([])
   const [selected, setSelected] = useState<Entry | null>(null)
+  useEffect(() => {
+    if (initialId) void window.api.entryGet(initialId).then(setSelected)
+  }, [initialId])
   const [detailWidth, setDetailWidth] = useState<number>(() => {
     const v = Number(localStorage.getItem('le_detail_width'))
     return v >= 300 && v <= 760 ? v : 400
