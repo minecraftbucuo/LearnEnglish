@@ -189,7 +189,7 @@ export function registerIpc(): void {
 
   // ---- 复习 ----
   ipcMain.handle(CH.REVIEW_QUEUE, () => getReviewQueue(getSettings().dailyNew))
-  ipcMain.handle(CH.REVIEW_PRACTICE_QUEUE, () => getPracticeQueue())
+  ipcMain.handle(CH.REVIEW_PRACTICE_QUEUE, (_e, mode: ReviewMode) => getPracticeQueue(mode))
   ipcMain.handle(
     CH.REVIEW_ANSWER,
     (_e, entryId: number, rating: Rating, mode: ReviewMode, practice: boolean) => {

@@ -50,7 +50,7 @@ const api: Api = {
   onRelookupError: (cb) => subscribe(CH.ENTRY_RELOOKUP_ERROR, cb as never),
 
   reviewQueue: () => ipcRenderer.invoke(CH.REVIEW_QUEUE),
-  practiceQueue: () => ipcRenderer.invoke(CH.REVIEW_PRACTICE_QUEUE),
+  practiceQueue: (mode) => ipcRenderer.invoke(CH.REVIEW_PRACTICE_QUEUE, mode),
   reviewAnswer: (entryId, rating, mode, practice) => ipcRenderer.invoke(CH.REVIEW_ANSWER, entryId, rating, mode, practice),
   reviewUndo: (entryId) => ipcRenderer.invoke(CH.REVIEW_UNDO, entryId),
   reviewStats: () => ipcRenderer.invoke(CH.REVIEW_STATS),

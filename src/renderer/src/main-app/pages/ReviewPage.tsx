@@ -44,7 +44,7 @@ export function ReviewPage({
 }): React.JSX.Element {
   const [phase, setPhase] = useState<Phase>('idle')
   const [mode, setMode] = useState<ReviewMode>('recall')
-  // 复习/巩固不写排期（学过就练，随时可练）
+  // 专项练习和同轮巩固只写日志，不改排期。
   const [practice, setPractice] = useState(false)
   const [queue, setQueue] = useState<SessionCard[]>([])
   const [idx, setIdx] = useState(0)
@@ -97,11 +97,7 @@ export function ReviewPage({
       const isPractice = kind !== 'new' && kind !== 'daily'
       let cards: ReviewCard[]
       if (isPractice) {
-        cards = await window.api.practiceQueue()
-        if (kind !== 'recall') {
-          cards = cards.filter(({ entry: e }) => e.type === 'word' && !isZhText(e.text) &&
-            (kind === 'dictation' || e.structured?.definitionZh || e.structured?.translation))
-        }
+        cards = await window.api.practiceQueue(kind)
       } else {
         const q = await window.api.reviewQueue()
         cards = kind === 'daily' ? [...q.due, ...q.newCards] : q.newCards
@@ -458,7 +454,7 @@ function ReviewSession({
     }
   }
 
-  /** 不会拼：直接显示答案与讲解，此处不记分；按「下一个」时按「不认识」记分并回队尾 */
+  /** 不会拼：显示答案与讲解，按「下一个」时才记不认识。 */
   function giveUp(): void {
     if (spellingStatus !== 'typing' && spellingStatus !== 'wrong') return
     setSpellingStatus('revealed')

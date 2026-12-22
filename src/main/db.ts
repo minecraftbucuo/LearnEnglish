@@ -565,10 +565,21 @@ export function getReviewQueue(dailyNew: number): ReviewQueue {
   }
 }
 
-export function getPracticeQueue(): ReviewCard[] {
-  const rows = db.prepare(`SELECT e.*, r.* ${ACTIVE_CARDS} AND ${SEEN} ORDER BY RANDOM()`)
-    .all() as (EntryRow & ReviewRow)[]
-  return rows.map((row) => toCard(row, false))
+export function getPracticeQueue(mode: ReviewMode = 'recall'): ReviewCard[] {
+  // 先只打乱 id，避免把全部长篇讲解带进排序和 IPC；筛选后再截取一轮。
+  const candidates = db.prepare(`SELECT e.id, e.text ${ACTIVE_CARDS} AND ${SEEN}
+    ${mode === 'recall' ? '' : "AND e.type = 'word'"} ORDER BY RANDOM()`).iterate() as Iterable<{ id: number; text: string }>
+  const select = db.prepare(`SELECT e.*, r.* ${ACTIVE_CARDS} AND e.id = ?`)
+  const result: ReviewCard[] = []
+  for (const { id, text } of candidates) {
+    if (mode !== 'recall' && (isZhContent(text) || !/[A-Za-z]/.test(text))) continue
+    const card = toCard(select.get(id) as EntryRow & ReviewRow, false)
+    const meaning = card.entry.structured
+    if (mode === 'spelling' && !(meaning?.definitionZh || meaning?.translation)) continue
+    result.push(card)
+    if (result.length === BATCH_SIZE) break
+  }
+  return result
 }
 
 export function getReviewStats(): ReviewStats {

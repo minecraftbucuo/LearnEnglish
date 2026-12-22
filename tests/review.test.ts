@@ -1,12 +1,25 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { answer, getEntryById, getPracticeQueue, getReviewQueue, getReviewStats, initDb,
-  listEntries, setMastered, setStarred, setSuspended, undoAnswer, upsertLookup } from '../src/main/db'
+  listEntries, saveStructured, setMastered, setStarred, setSuspended, undoAnswer, upsertLookup } from '../src/main/db'
 
 function add(text: string) {
   const entry = upsertLookup({ text, type: 'word', source: 'manual' })
   return setStarred(entry.id, true)!.id
 }
+
+test('专项练习先筛选再截取一轮，听写不依赖中文释义', async (t) => {
+  const db = await initDb(':memory:')
+  t.after(() => db.close())
+  for (let i = 0; i < 30; i++) answer(add('中文' + i), 3, 'recall')
+  const word = add('subtle')
+  answer(word, 3, 'recall')
+  assert.equal(getPracticeQueue().length, 20)
+  assert.equal(getPracticeQueue('dictation')[0].entry.id, word)
+  assert.equal(getPracticeQueue('spelling').length, 0)
+  saveStructured(word, { definitionZh: '微妙的' })
+  assert.equal(getPracticeQueue('spelling')[0].entry.id, word)
+})
 
 test('预览不扣额度，正式作答写入 FSRS，撤销还原全部状态', async (t) => {
   const db = await initDb(':memory:')

@@ -3,7 +3,7 @@
 export type EntryType = 'word' | 'sentence'
 export type EntrySource = 'selection' | 'manual'
 export type Rating = 1 | 2 | 3 // 不认识 / 模糊 / 认识
-/** 复习方式：识记（看词忆义）/ 拼写（看义写词）。同一条进度，只是出题形式不同 */
+/** 识记、看义拼写、听音默写共用词条，专项练习单独标记。 */
 export type ReviewMode = 'recall' | 'spelling' | 'dictation'
 
 export interface StructuredData {
@@ -109,7 +109,7 @@ export interface ReviewStats {
   mastered: number
   learned: number // 已接触过的识记卡数（巩固轮可选范围）
   daily: DailyActivity[] // 近 30 天每日答题（缺的天补 0）
-  heatmap: { date: string; count: number }[] // 近 15 周每日答题次数
+  heatmap: { date: string; count: number }[] // 近一年每日答题次数
   buckets: { mastered: number; learning: number; fresh: number } // 掌握(≥21天)/巩固中(1~20天)/刚学(已引入)
   upcoming: { date: string; count: number }[] // 未来 7 天（本地日期）
 }
