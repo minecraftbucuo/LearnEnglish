@@ -206,6 +206,13 @@ export function SettingsPage(): React.JSX.Element {
               </button>
             ))}
           </div>
+          {window.api.isWindows && (
+            <label className="mt-4 flex items-center gap-2 text-sm text-zinc-300">
+              <input type="checkbox" checked={settings.hardwareAcceleration}
+                onChange={(e) => void save({ hardwareAcceleration: e.target.checked })} />
+              硬件加速 <span className="text-xs text-zinc-500">重启后生效</span>
+            </label>
+          )}
         </Section>
 
         {/* 复习偏好 */}

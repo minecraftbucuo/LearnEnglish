@@ -145,6 +145,7 @@ export type PromptKindKey = 'word' | 'sentence' | 'zhWord' | 'zhSentence'
 export type PromptCardSet = Partial<Record<PromptKindKey, PromptCard[]>>
 
 export interface AppSettings {
+  hardwareAcceleration: boolean
   autoCheckUpdates: boolean
   speechRate: number
   speechVoice: string

@@ -3,6 +3,7 @@ import { app } from 'electron'
 import type { AppSettings } from '@shared/types'
 
 const DEFAULTS: AppSettings = {
+  hardwareAcceleration: true,
   autoCheckUpdates: true,
   speechRate: 1.1,
   speechVoice: '',

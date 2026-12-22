@@ -18,10 +18,11 @@ import { CH } from '@shared/channels'
 import { createUpdates } from './updates'
 
 app.setAppUserModelId('com.learnenglish.desktop')
-// 禁用 GPU 加速：纯 2D 界面用软件渲染足够，避免远程桌面/虚拟机/老驱动下
-// CSS/SVG 滤镜触发合成器崩溃把整个窗口渲成黑屏。
-// 仅 Windows 禁用；Linux（尤其 Nvidia + Wayland）下软件渲染本身就是整窗黑屏，必须保留 GPU
-if (process.platform === 'win32') app.disableHardwareAcceleration()
+// 本地交给 Chromium 选择合成器；远程桌面和旧驱动仍可走软件渲染。必须在 ready 前设置。
+if (process.platform === 'win32' && (
+  app.commandLine.hasSwitch('disable-gpu') || /^RDP-/i.test(process.env.SESSIONNAME ?? '') ||
+  !getSettings().hardwareAcceleration
+)) app.disableHardwareAcceleration()
 
 // 单实例：再次启动时唤起主窗口
 const gotLock = app.requestSingleInstanceLock()

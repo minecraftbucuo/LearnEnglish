@@ -12,6 +12,7 @@ function subscribe(channel: string, cb: (...args: unknown[]) => void): () => voi
 let showDialog: DialogHandler | undefined
 
 const api: Api = {
+  isWindows: process.platform === 'win32',
   onLookupStart: (cb) => subscribe(CH.LOOKUP_START, cb as never),
   onLookupFailed: (cb) => subscribe(CH.LOOKUP_FAILED, cb as never),
   onOverlayStart: (cb) => subscribe(CH.OVERLAY_START, cb as never),

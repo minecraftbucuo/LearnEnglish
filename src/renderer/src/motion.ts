@@ -6,12 +6,12 @@ type Theme = AppSettings['theme']
 const root = document.documentElement
 const reduced = matchMedia('(prefers-reduced-motion: reduce)')
 
-export function transition(types: string[], update: () => void): void {
+function transitionTheme(update: () => void): void {
   if (document.hidden || reduced.matches || !document.startViewTransition) {
     update()
     return
   }
-  const view = document.startViewTransition({ types, update: () => flushSync(update) })
+  const view = document.startViewTransition({ types: ['theme'], update: () => flushSync(update) })
   // 连续点击会由 Chromium 跳过上一次过渡，更新回调仍会执行。
   void view.ready.catch(() => {})
 }
@@ -47,7 +47,7 @@ function applyTheme(theme: Theme): void {
   const radius = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y))
   root.style.setProperty('--reveal-center', `${x}px ${y}px`)
   root.style.setProperty('--reveal-radius', `${Math.ceil(radius)}px`)
-  transition(['theme'], apply)
+  transitionTheme(apply)
 }
 
 export function initTheme(): void {

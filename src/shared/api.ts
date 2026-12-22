@@ -86,6 +86,7 @@ export interface RelookupErrorPayload {
 type Unsubscribe = () => void
 
 export interface Api {
+  readonly isWindows: boolean
   // ---- 事件订阅 ----
   onLookupStart(cb: (p: LookupStartPayload) => void): Unsubscribe
   onLookupFailed(cb: (p: LookupFailedPayload) => void): Unsubscribe

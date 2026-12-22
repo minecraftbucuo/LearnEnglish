@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Dialog } from '@base-ui/react/dialog'
 import { BookOpenCheck, Library, ChartNoAxesColumn, Settings2, Info, Moon, Sun, type LucideIcon } from 'lucide-react'
-import { chooseTheme, transition, useTheme } from '../motion'
+import { chooseTheme, useTheme } from '../motion'
 import iconUrl from '../assets/icon.png'
 import type { ReviewWordStatus } from '@shared/types'
 import { LibraryPage } from './pages/LibraryPage'
@@ -21,7 +21,9 @@ const TABS: { key: Tab; icon: LucideIcon; label: string }[] = [
 
 export default function App(): React.JSX.Element {
   const [tab, setTab] = useState<Tab>('review')
-  const destination = useRef(tab)
+  const [direction, setDirection] = useState<'forward' | 'back'>('forward')
+  const nav = useRef<HTMLElement>(null)
+  const marker = useRef<HTMLSpanElement>(null)
   const theme = useTheme()
   const [wordId, setWordId] = useState<number>()
   const [refreshKey, setRefreshKey] = useState(0)
@@ -31,21 +33,29 @@ export default function App(): React.JSX.Element {
   const updates = useUpdates()
 
   const navigate = useCallback((next: Tab, filter?: { status?: ReviewWordStatus; id?: number }) => {
-    const previous = destination.current
-    const update = () => {
-      if (destination.current !== next) return
-      if (filter) {
-        setWordId(filter.id)
-        setLibraryStatus(filter.status)
-        setRefreshKey((k) => k + 1)
-      }
-      setTab(next)
+    if (filter) {
+      setWordId(filter.id)
+      setLibraryStatus(filter.status)
+      setRefreshKey((k) => k + 1)
     }
-    if (next === previous) return update()
-    destination.current = next
+    if (tab === next) return
     const index = (key: Tab) => TABS.findIndex((item) => item.key === key)
-    transition(['navigate', index(next) > index(previous) ? 'forward' : 'back'], update)
-  }, [])
+    setDirection(index(next) > index(tab) ? 'forward' : 'back')
+    setTab(next)
+  }, [tab])
+
+  useLayoutEffect(() => {
+    const menu = nav.current!
+    const highlight = marker.current!
+    const position = () => {
+      const active = menu.querySelector<HTMLElement>('[aria-current="page"]')!
+      highlight.style.transform = `translateY(${active.offsetTop}px)`
+    }
+    position()
+    const observer = new ResizeObserver(position)
+    observer.observe(menu)
+    return () => observer.disconnect()
+  }, [tab])
 
   function openWords(status?: ReviewWordStatus, id?: number): void {
     navigate('library', { status, id })
@@ -98,17 +108,17 @@ export default function App(): React.JSX.Element {
           <img src={iconUrl} alt="LearnEnglish" className="h-8 w-8 rounded-lg" />
           <div className="text-sm font-semibold text-zinc-100">LearnEnglish</div>
         </div>
-        <nav className="app-nav mt-6 flex flex-1 flex-col gap-1.5 px-3 pb-3">
+        <nav ref={nav} className="app-nav relative mt-6 flex flex-1 flex-col gap-1.5 px-3 pb-3">
+          <span ref={marker} className="nav-highlight" aria-hidden />
           {TABS.map(({ key, icon: Icon, label }) => (
             <button key={key} aria-current={tab === key ? 'page' : undefined}
               onClick={() => {
                 if (key === 'library') openWords()
                 else navigate(key)
               }}
-              className={`relative flex items-center gap-3 rounded-md px-3 py-2.5 text-sm transition ${
+              className={`relative flex h-10 items-center gap-3 rounded-md px-3 text-sm transition-colors ${
                 tab === key ? 'font-semibold text-teal-300' : 'text-zinc-400 hover:bg-zinc-800/70'
               } ${key === 'settings' ? 'mt-auto' : ''}`}>
-              {tab === key && <span className="nav-highlight" aria-hidden />}
               <Icon size={18} />{label}
             </button>
           ))}
@@ -140,7 +150,7 @@ export default function App(): React.JSX.Element {
       />
 
       {/* 内容区 */}
-      <main className="min-w-0 flex-1 overflow-hidden bg-zinc-950">
+      <main data-direction={direction} className="min-w-0 flex-1 overflow-hidden bg-zinc-950">
         {tab === 'library' && <LibraryPage key={refreshKey} initialStatus={libraryStatus} initialId={wordId} />}
         {/* 学习页常驻挂载：切走再切回，进行中的会话不重置 */}
         <div className={`h-full ${tab === 'review' ? '' : 'hidden'}`}>

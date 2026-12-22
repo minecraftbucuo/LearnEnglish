@@ -1,8 +1,10 @@
 .nav-highlight {
   position: absolute;
-  inset: 0;
+  inset: 0 12px auto;
+  height: 40px;
+  transition: transform .28s cubic-bezier(.22, .85, .28, 1);
   pointer-events: none;
-  border-radius: inherit;
+  border-radius: 6px;
   background: color-mix(in srgb, var(--accent) 11%, transparent);
 }
 .nav-highlight::after {
@@ -49,30 +51,14 @@
 }
 .theme-tabs[data-theme=light]::before { transform: translateX(100%); }
 
-/* 只在切页时拆出内容和高亮，主题切换保持单张完整快照。 */
-:root:active-view-transition-type(navigate) main { view-transition-name: page; }
-:root:active-view-transition-type(navigate) .nav-highlight { view-transition-name: selected-tab; }
-:root:active-view-transition-type(back) {
-  --page-from: -42px;
-  --page-edge: inset(0 0 100% 0);
-}
-::view-transition { pointer-events: none; }
-::view-transition-group(root) { animation-duration: .16s; }
-::view-transition-group(selected-tab) {
-  animation-duration: .37s;
-  animation-timing-function: cubic-bezier(.22, .9, .24, 1.05);
-}
-::view-transition-group(page) { overflow: clip; }
-::view-transition-old(page) { animation: page-out .32s var(--ease-out) both; }
-::view-transition-new(page) { animation: page-in .38s cubic-bezier(.24, .75, .25, 1) both; }
-@keyframes page-out {
-  to { opacity: .3; transform: translateY(calc(-.8 * var(--page-from, 42px))) scale(.98); }
-}
-@keyframes page-in {
-  from { clip-path: var(--page-edge, inset(100% 0 0 0)); transform: translateY(var(--page-from, 42px)); }
-  to { clip-path: inset(0); transform: translateY(0); }
+/* 普通导航只合成当前内容层，不拍摄整窗快照或逐帧裁切文字。 */
+main[data-direction=back] { --page-from: -22px; }
+main[data-direction] > :not(.hidden) { animation: enter-page .26s var(--ease-out); }
+@keyframes enter-page {
+  from { transform: translateY(var(--page-from, 22px)); opacity: .32; }
 }
 
+::view-transition { pointer-events: none; }
 :root:active-view-transition-type(theme) {
   /* 避免所有控件再各自淡入一次，尤其在 Windows 软件渲染下。 */
   & body :not(.theme-toggle svg) { transition: none; }
@@ -81,7 +67,7 @@
     mix-blend-mode: normal;
   }
   &::view-transition-new(root) {
-    animation: reveal-theme .58s cubic-bezier(.32, .06, .14, 1) both;
+    animation: reveal-theme .45s cubic-bezier(.27, .08, .21, 1) both;
   }
 }
 @keyframes reveal-theme {
