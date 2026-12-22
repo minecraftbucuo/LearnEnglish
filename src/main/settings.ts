@@ -2,12 +2,14 @@ import Store from 'electron-store'
 import { app } from 'electron'
 import type { AppSettings } from '@shared/types'
 import { thinkingMode } from '@shared/thinking'
+import { edgeVoice, EDGE_VOICES } from '@shared/speech'
 import { publicSpeechService, takeSpeechPreview, validSpeechService, type SavedSpeechService } from './speech-service'
 
 type StoredSettings = Omit<AppSettings, 'speechService'> & {
   speechService: SavedSpeechService | null
   speechProviderId?: string
   speechModel?: string
+  useOnlineSpeech?: boolean
 }
 
 const DEFAULTS: StoredSettings = {
@@ -16,7 +18,8 @@ const DEFAULTS: StoredSettings = {
   speechRate: 1.1,
   speechVoice: '',
   speechService: null,
-  useOnlineSpeech: false,
+  speechSource: 'local',
+  edgeVoice: EDGE_VOICES[0].value,
   speakOnLookup: false,
   speakOnReview: false,
   providers: [],
@@ -31,14 +34,25 @@ const DEFAULTS: StoredSettings = {
 
 const store = new Store<StoredSettings>({ defaults: DEFAULTS })
 
+function source(value: unknown, service: SavedSpeechService | null): AppSettings['speechSource'] {
+  if (value === 'edge') return 'edge'
+  return value === 'custom' && service ? 'custom' : 'local'
+}
+
 export function getSpeechSettings() {
-  const { speechProviderId, speechVoice, speechService, useOnlineSpeech } = store.store
-  return { speechVoice: speechProviderId ? '' : speechVoice, service: useOnlineSpeech ? validSpeechService(speechService) : null }
+  const s = store.store
+  const service = validSpeechService(s.speechService)
+  const active = source(s.useOnlineSpeech ? 'custom' : s.speechSource, service)
+  return {
+    speechVoice: s.speechProviderId ? '' : s.speechVoice,
+    service: active === 'custom' ? service : null,
+    edgeVoice: active === 'edge' ? edgeVoice(s.edgeVoice) : undefined
+  }
 }
 
 export function getSettings(): AppSettings {
   // 旧版的聊天供应商选择从未验证过朗读能力，不能继承为语音服务。
-  const { speechProviderId, speechModel: _oldModel, speechService: storedService, ...s } = store.store
+  const { speechProviderId, speechModel: _oldModel, speechService: storedService, useOnlineSpeech, ...s } = store.store
   const speechService = validSpeechService(storedService)
   const providers = Array.isArray(s.providers) ? s.providers : []
   // 旧开关迁移为策略；只在用户保存设置时持久化。
@@ -69,7 +83,8 @@ export function getSettings(): AppSettings {
     ...DEFAULTS,
     ...s,
     speechService: speechService ? publicSpeechService(speechService) : null,
-    useOnlineSpeech: !!speechService && s.useOnlineSpeech,
+    speechSource: source(useOnlineSpeech ? 'custom' : s.speechSource, speechService),
+    edgeVoice: edgeVoice(s.edgeVoice),
     speechVoice: speechProviderId ? '' : s.speechVoice,
     hotkeys: { ...DEFAULTS.hotkeys, ...(s.hotkeys ?? {}) },
     promptCards,
@@ -89,7 +104,8 @@ export function setSettings(patch: Partial<AppSettings>): AppSettings {
   const service = patch.speechService === undefined
     ? validSpeechService(store.get('speechService')) : takeSpeechPreview(patch.speechService)
   next.speechService = service ? publicSpeechService(service) : null
-  next.useOnlineSpeech = !!service && next.useOnlineSpeech
+  next.speechSource = source(next.speechSource, service)
+  next.edgeVoice = edgeVoice(next.edgeVoice)
   store.store = { ...next, speechService: service }
   if (current.autostart !== next.autostart) applyAutostart(next)
   return next

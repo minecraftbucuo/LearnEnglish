@@ -1,11 +1,46 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { Readable } from 'node:stream'
+import { MsEdgeTTS } from 'msedge-tts'
+import { edgeVoice } from '../src/shared/speech'
 import { desktopVoices, stopSpeechWorker, synthesize } from '../src/main/speech'
 import { previewSpeech, takeSpeechPreview } from '../src/main/speech-service'
 
 const draft = { url: 'https://voice.example.invalid/v1/audio/speech', model: 'test-tts', voice: 'voice-id', apiKey: 'test-key' }
 const service = { ...draft, id: 'test' }
 const mp3 = () => new Response('ID3-mock-audio', { headers: { 'Content-Type': 'audio/mpeg' } })
+
+test('Edge 仅朗读明文，区分英美音色，不在本地预加载时联网', async (t) => {
+  t.after(stopSpeechWorker)
+  const setup = t.mock.method(MsEdgeTTS.prototype, 'setMetadata', async () => {})
+  const stream = t.mock.method(MsEdgeTTS.prototype, 'toStream', () => ({
+    audioStream: Readable.from([Buffer.from([0xff, 0xf3, 0x64, 0xc4]), Buffer.alloc(140)]), metadataStream: null
+  }))
+  t.mock.method(MsEdgeTTS.prototype, 'close', () => {})
+  const settings = { speechVoice: '', edgeVoice: edgeVoice('unknown') }
+  await synthesize('local', settings, true)
+  assert.equal(setup.mock.callCount(), 0)
+  const first = await synthesize('A & <B>', settings)
+  assert.equal(first.mime, 'audio/mpeg')
+  assert.equal(stream.mock.calls[0].arguments[0], 'A &amp; &lt;B&gt;')
+  assert.equal(setup.mock.calls[0].arguments[0], 'en-US-AriaNeural')
+  assert.equal(await synthesize('A & <B>', settings), first)
+  await synthesize('A & <B>', { ...settings, edgeVoice: 'en-GB-HollieNeural' })
+  assert.equal(setup.mock.calls[1].arguments[0], 'en-GB-HollieNeural')
+  assert.equal(stream.mock.callCount(), 2)
+})
+
+test('Edge 断网或空响应时退回离线语音，不将失败记为成功', async (t) => {
+  t.after(stopSpeechWorker)
+  const setup = t.mock.method(MsEdgeTTS.prototype, 'setMetadata', async () => {})
+  setup.mock.mockImplementationOnce(async () => { throw new Error('offline') })
+  t.mock.method(MsEdgeTTS.prototype, 'toStream', () => ({ audioStream: Readable.from([]), metadataStream: null }))
+  t.mock.method(MsEdgeTTS.prototype, 'close', () => {})
+  const settings = { speechVoice: '', edgeVoice: edgeVoice('en-US-GuyNeural') }
+  assert.equal((await synthesize('fallback', settings)).fallback, true)
+  assert.equal((await synthesize('fallback', settings)).fallback, true)
+  assert.equal(setup.mock.callCount(), 2)
+})
 
 test('Windows 本地英文音色可生成和复用 WAV', { skip: process.platform !== 'win32' }, async (t) => {
   t.after(stopSpeechWorker)

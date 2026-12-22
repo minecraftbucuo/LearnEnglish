@@ -20,6 +20,7 @@
     "electron-store": "^10.1.0",
     "electron-updater": "^6.8.11",
     "koffi": "^2.12.0",
+    "msedge-tts": "2.1.1",
     "ts-fsrs": "^5.4.2"
   },
   "devDependencies": {

@@ -1,5 +1,7 @@
 // 主进程与渲染进程共享的类型定义
 
+import type { EdgeVoice } from './speech'
+
 export type EntryType = 'word' | 'sentence'
 export type EntrySource = 'selection' | 'manual'
 export type Rating = 1 | 2 | 3 // 不认识 / 模糊 / 认识
@@ -153,7 +155,8 @@ export interface AppSettings {
   speechRate: number
   speechVoice: string
   speechService: SpeechService | null
-  useOnlineSpeech: boolean
+  speechSource: 'local' | 'edge' | 'custom'
+  edgeVoice: EdgeVoice
   speakOnLookup: boolean
   speakOnReview: boolean
   providers: ProviderConfig[]

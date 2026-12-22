@@ -1,6 +1,8 @@
 import { spawn } from 'node:child_process'
 import { createInterface } from 'node:readline'
 import type { SpeechResult } from '@shared/types'
+import type { EdgeVoice } from '@shared/speech'
+import { closeEdgeSpeech, requestEdgeSpeech } from './edge-speech'
 import { requestSpeech, type SavedSpeechService } from './speech-service'
 
 // Windows 桌面英文音色不一定能被 Chromium 枚举到。复用一个隐藏的合成器，
@@ -59,6 +61,7 @@ function startWorker() {
 }
 
 export function stopSpeechWorker(): void {
+  closeEdgeSpeech()
   processVoice?.child.stdin.end()
   processVoice = undefined
 }
@@ -76,18 +79,21 @@ let bytes = 0
 export async function synthesize(text: string, settings: {
   speechVoice: string
   service?: SavedSpeechService | null
+  edgeVoice?: EdgeVoice
 }, localOnly = false): Promise<SpeechResult> {
   const input = text.trim().replace(/\*\*/g, '')
   const voice = settings.speechVoice
   const service = localOnly ? null : settings.service
-  const key = JSON.stringify([service?.id, service ? service.voice : voice, input])
+  const edge = localOnly ? undefined : settings.edgeVoice
+  const key = JSON.stringify([service?.id, edge, service?.voice ?? (edge ? '' : voice), input])
   if (cache.has(key)) return cache.get(key)!
   if (pending.has(key)) return pending.get(key)!
   if (!input || input.length > 2000) return { audio: null }
   const generate = async (): Promise<SpeechResult> => {
-    if (service) {
+    if (edge || service) {
       try {
-        return { audio: await requestSpeech(service, input), mime: 'audio/mpeg' }
+        const audio = edge ? await requestEdgeSpeech(input, edge) : await requestSpeech(service!, input)
+        return { audio, mime: 'audio/mpeg' }
       } catch {
         const local = await synthesize(input, settings, true)
         return { ...local, fallback: true }

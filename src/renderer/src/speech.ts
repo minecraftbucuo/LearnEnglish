@@ -9,7 +9,7 @@ let generation = 0
 export function initSpeech(): void {
   void window.api.settingsGet().then((s) => { prefs ??= s })
   window.api.onSettingsChanged((s) => {
-    if (prefs && (prefs.speechVoice !== s.speechVoice || prefs.useOnlineSpeech !== s.useOnlineSpeech ||
+    if (prefs && (prefs.speechVoice !== s.speechVoice || prefs.speechSource !== s.speechSource || prefs.edgeVoice !== s.edgeVoice ||
         prefs.speechService?.id !== s.speechService?.id || prefs.speechRate !== s.speechRate)) stopSpeech()
     prefs = s
   })
@@ -33,7 +33,7 @@ export function prepareSpeech(text: string, source: 'lookup' | 'review' | 'next'
   if (!text || isZhContent(text)) return
   if ((source === 'lookup' && prefs?.speakOnLookup) || (source === 'review' && prefs?.speakOnReview)) {
     speak(text)
-  } else if (text.length <= 120 && !prefs?.useOnlineSpeech) {
+  } else if (text.length <= 120 && prefs?.speechSource === 'local') {
     void window.api.synthesize(text, true).catch(() => {})
   }
 }

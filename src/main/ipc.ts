@@ -33,6 +33,7 @@ import { listProviderModels, streamChat, testProvider, type ChatMessage } from '
 import { getStorageInfo } from './storage'
 import { desktopVoices, stopSpeechWorker, synthesize } from './speech'
 import { previewSpeech } from './speech-service'
+import { closeEdgeSpeech } from './edge-speech'
 
 // 进行中的追问流（chatId → 状态），用于推送增量与取消
 const chatStreams = new Map<
@@ -221,6 +222,7 @@ export function registerIpc(): void {
       }
     }
     const next = setSettings(patch)
+    if (patch.speechSource !== undefined || patch.edgeVoice !== undefined) closeEdgeSpeech()
     if (patch.hotkeys) rebuildTrayMenu()
     broadcast(CH.SETTINGS_CHANGED, next)
     return next

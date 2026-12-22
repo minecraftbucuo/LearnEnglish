@@ -12,6 +12,7 @@ import type {
   ThinkingMode
 } from '@shared/types'
 import { thinkingMode, thinkingPlan } from '@shared/thinking'
+import { EDGE_VOICES } from '@shared/speech'
 import { DEFAULT_PROMPT_CARDS, PROMPT_KIND_LABELS } from '@shared/prompt-cards'
 import { fmtBytes } from '../../utils'
 import { chooseTheme, useTheme } from '../../motion'
@@ -301,7 +302,18 @@ function VoiceSettings({ settings: s, save }: {
   const [warning, setWarning] = useState(false)
   const [editing, setEditing] = useState(false)
   const service = s.speechService
-  const online = service && s.useOnlineSpeech
+  const custom = service && s.speechSource === 'custom'
+  const edge = s.speechSource === 'edge'
+
+  async function selectSource(speechSource: AppSettings['speechSource']): Promise<void> {
+    if (speechSource === 'edge' && !await window.api.confirm({
+      message: '启用 Edge 在线朗读？',
+      detail: '未缓存的朗读文本会发送至微软，包括已开启的自动朗读。网络不可用时尝试系统语音。',
+      okLabel: '启用'
+    })) return
+    setWarning(false)
+    await save({ speechSource })
+  }
   useEffect(() => {
     const onFallback = () => setWarning(true)
     window.addEventListener('speech-fallback', onFallback)
@@ -321,15 +333,16 @@ function VoiceSettings({ settings: s, save }: {
   return (
     <div className="@container space-y-3 text-sm">
       <div className="flex items-center gap-2">
-        {service ? <Choice label="发音来源" className="w-44 @min-[720px]:w-52" value={online ? 'online' : 'local'}
-          onChange={(id) => { setWarning(false); void save({ useOnlineSpeech: id === 'online' }) }}
+        <Choice<AppSettings['speechSource']> label="发音来源" className="w-44 @min-[720px]:w-52" value={s.speechSource}
+          onChange={(source) => void selectSource(source)}
           options={[
             { value: 'local', label: '系统离线语音', icon: HardDrive },
-            { value: 'online', label: '在线 · ' + new URL(service.url).host, icon: Cloud }
-          ]} /> : <span className="mr-2 flex shrink-0 items-center gap-2 text-zinc-300">
-            <HardDrive size={16} className="text-zinc-400" />系统离线语音
-          </span>}
-        {online ? <span className="max-w-64 truncate px-1 text-zinc-300" title={service.model + ' · ' + service.voice}>
+            { value: 'edge', label: 'Edge TTS · 在线', icon: Cloud },
+            ...(service ? [{ value: 'custom' as const, label: '自定义 · ' + new URL(service.url).host, icon: Cloud }] : [])
+          ]} />
+        {edge ? <Choice label="Edge 音色" className="w-60" value={s.edgeVoice} options={[...EDGE_VOICES]}
+          onChange={(edgeVoice) => { setWarning(false); void save({ edgeVoice }) }} />
+        : custom ? <span className="max-w-64 truncate px-1 text-zinc-300" title={service.model + ' · ' + service.voice}>
           {service.model} · {service.voice}
         </span> : <Choice label="英文音色" className="w-72" value={local.includes(s.speechVoice) ? s.speechVoice : ''}
           onChange={(voice) => void save({ speechVoice: voice })}
@@ -337,7 +350,7 @@ function VoiceSettings({ settings: s, save }: {
             { value: '', label: local.length ? '自动 · ' + local[0] : '未找到英文语音' },
             ...local.map((name) => ({ value: name, label: name }))
           ]} />}
-        <button disabled={!online && !local.length} onClick={() => { setWarning(false); speak('Every day is a fresh start.') }}
+        <button disabled={s.speechSource === 'local' && !local.length} onClick={() => { setWarning(false); speak('Every day is a fresh start.') }}
           className="flex h-9 shrink-0 items-center gap-1.5 rounded-md bg-teal-700 px-3 text-white disabled:opacity-50"><Volume2 size={16} />试听</button>
         <button aria-label="配置在线语音" title="配置在线语音" aria-expanded={editing}
           onClick={() => { stopSpeech(); setWarning(false); setEditing(!editing) }}
@@ -345,10 +358,11 @@ function VoiceSettings({ settings: s, save }: {
           <Settings2 size={16} /><span className="hidden @min-[720px]:inline">配置在线语音</span>
         </button>
       </div>
-      {online && <p className="text-xs text-zinc-400">朗读文本将发送至所选语音服务，可能产生费用。</p>}
+      {custom && <p className="text-xs text-zinc-400">朗读文本将发送至所选语音服务，可能产生费用。</p>}
+      {edge && <p className="text-xs text-zinc-400">未缓存的朗读文本会发送至微软。Edge TTS 为非官方接入。</p>}
       {warning && <p className="text-xs text-amber-500">在线语音不可用，已尝试系统语音。</p>}
       {editing && <SpeechSetup service={service} rate={s.speechRate} onCancel={() => setEditing(false)}
-        onSave={(speechService) => save({ speechService, useOnlineSpeech: !!speechService })} />}
+        onSave={(speechService) => save({ speechService, speechSource: speechService ? 'custom' : edge ? 'edge' : 'local' })} />}
       <label className="flex items-center gap-4">语速
         <input type="range" min="0.75" max="1.5" step="0.05" className="speed-slider w-44" value={s.speechRate}
           style={{ '--played': ((s.speechRate - 0.75) / 0.75) * 100 + '%' } as React.CSSProperties}
@@ -410,7 +424,7 @@ function SpeechSetup({ service, rate, onCancel, onSave }: {
 
   async function remove(): Promise<void> {
     if (!service || !await window.api.confirm({ kind: 'delete', message: '移除在线语音？',
-      subject: new URL(service.url).host, detail: '将删除本机语音配置和对应密钥，恢复系统离线语音。', okLabel: '移除' })) return
+      subject: new URL(service.url).host, detail: '将删除此自定义服务的配置和密钥。正在使用它时，会切回系统离线语音。', okLabel: '移除' })) return
     await onSave(null)
   }
 
