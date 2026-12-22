@@ -1,7 +1,7 @@
 <div align="center">
   <img src="docs/banner.svg" alt="LearnEnglish" width="100%" />
 
-  [![version](https://img.shields.io/badge/version-0.1.10-14b8a6?style=flat-square&labelColor=09090b)](https://github.com/minecraftbucuo/LearnEnglish/releases/latest)
+  [![version](https://img.shields.io/badge/version-1.0.0-14b8a6?style=flat-square&labelColor=09090b)](https://github.com/minecraftbucuo/LearnEnglish/releases/latest)
   [![Windows](https://img.shields.io/badge/Windows-10%20%7C%2011-38bdf8?style=flat-square&labelColor=09090b&logo=windows&logoColor=38bdf8)](#-下载安装)
   [![Linux](https://img.shields.io/badge/Linux-x64-fcc624?style=flat-square&labelColor=09090b&logo=linux&logoColor=black)](#-下载安装)
   [![Electron](https://img.shields.io/badge/Electron-37-8b5cf6?style=flat-square&labelColor=09090b&logo=electron&logoColor=a78bfa)](https://www.electronjs.org/)
@@ -47,7 +47,7 @@
 FSRS 间隔重复，先复习到期词，再学新词：
 
 - **正式学习**：看单词回忆释义，三档自评（认识 / 模糊 / 不认识），每档显示预计下次复习间隔
-- **自由练习**：识记和拼写单独计次，不改变正式排期。句子不进拼写队列
+- **自由练习**：识记、拼写和听写单独计次，不改变正式排期。句子不进拼写和听写队列
 - 例句挖空提示 · 每日新卡上限 · 连续打卡 · 学习统计
 
 ### ⚙️ 多模型适配
@@ -153,14 +153,16 @@ FSRS 间隔重复，先复习到期词，再学新词：
 
 ## 🚀 下载安装
 
+**从 0.1.x 升级**：旧版还没有应用内更新，请先从托盘退出程序，再手动安装新版或替换 AppImage。无需卸载或清空数据目录。首次打开已有词库会先备份，原到期日和学习记录保留，旧卡在下一次正式作答时逐张切换到 FSRS。从 1.0.0 起，可在设置中检查后续版本。
+
 **Windows**
 
-1. 前往 [**Releases**](https://github.com/minecraftbucuo/LearnEnglish/releases/latest) 下载 `LearnEnglish Setup x.x.x.exe`
+1. 前往 [**Releases**](https://github.com/minecraftbucuo/LearnEnglish/releases/latest) 下载 `LearnEnglish-Setup-x.x.x.exe`
 2. 双击安装，可自选安装目录
 
 **Linux（x64）**
 
-1. 前往 [**Releases**](https://github.com/minecraftbucuo/LearnEnglish/releases/latest) 下载 `LearnEnglish-x.x.x-x64.AppImage`
+1. 前往 [**Releases**](https://github.com/minecraftbucuo/LearnEnglish/releases/latest) 下载 `LearnEnglish-x.x.x-x86_64.AppImage`
 2. `chmod +x LearnEnglish-*.AppImage` 加执行权限后直接运行（部分发行版需安装 libfuse2）
 
 **通用**
@@ -181,7 +183,7 @@ pnpm build       # 构建产物
 pnpm dist        # 打包：Windows 出 NSIS 安装包，Linux 出 AppImage（输出到 dist/）
 ```
 
-要求：Node.js ≥ 20、pnpm ≥ 9；Windows 10/11 或 Linux x64（X11 / KDE Wayland）。
+开发环境与发布流程对齐：Node.js 22、pnpm 12；Windows 10/11 或 Linux x64（X11 / KDE Wayland）。
 
 ## 🧱 技术栈
 
