@@ -456,7 +456,7 @@ export default function App(): React.JSX.Element {
         }}
       >
         {session?.text && !manualMode && (
-          <div className="flex items-start gap-2 pb-1">
+          <div key={session.lookupId} className="rise-in flex items-start gap-2 pb-1">
             {editTitle ? (
               <input autoFocus value={titleVal} onChange={(e) => setTitleVal(e.target.value)}
                 onKeyDown={(e) => {
@@ -500,13 +500,13 @@ export default function App(): React.JSX.Element {
         {items.map((it, i) =>
           it.kind === 'bubble' ? (
             it.role === 'user' ? i === 0 ? null : (
-              <div key={i} className="flex justify-end">
+              <div key={i} className="rise-in flex justify-end">
                 <div className="max-w-[85%] rounded-xl rounded-br-sm bg-teal-600 px-3 py-1.5 text-[13px] text-white">
                   {it.content}
                 </div>
               </div>
             ) : (
-              <div key={i}>
+              <div key={i} className="rise-in">
                 <div className="pb-2">
                   <Md>{it.content}</Md>
                   {streaming && i === lastBubbleIdx && (
@@ -519,7 +519,7 @@ export default function App(): React.JSX.Element {
             /* 嵌套查询卡片（双击单词 / 弹窗内 Alt+Q 追加） */
             <div
               key={it.card.lookupId}
-              className="rounded-lg border border-teal-500/25 bg-zinc-900/60"
+              className="rise-in rounded-lg border border-teal-500/25 bg-zinc-900/60"
             >
               <div className="flex items-center gap-2 border-b border-zinc-800 px-3 py-1.5">
                 <span

@@ -92,8 +92,8 @@ export function SettingsPage(): React.JSX.Element {
         <div className="mb-2 flex items-center gap-3">
           <h1 className="text-xl font-semibold text-zinc-100">设置</h1>
           {saved && (
-            <span className="rounded-full bg-teal-500/15 px-2 py-0.5 text-xs text-teal-300">
-              已保存 ✓
+            <span className="rise-in flex items-center gap-1 text-xs text-teal-300" role="status">
+              <Check size={14} /> 已保存
             </span>
           )}
         </div>
@@ -119,7 +119,6 @@ export function SettingsPage(): React.JSX.Element {
         {/* 快捷键 */}
         <Section
           title="全局快捷键"
-          desc="点击输入框后按下组合键即可录新。与系统/其他软件冲突时注册会失败，换一个即可。"
         >
           <div className="grid grid-cols-2 gap-3">
             {(
@@ -521,7 +520,7 @@ function ProviderForm({
   }
 
   return (
-    <div className="space-y-4 rounded-lg border border-zinc-700 bg-zinc-900 p-4">
+    <div className="rise-in space-y-4 rounded-lg border border-zinc-700 bg-zinc-900 p-4">
       <div className="flex flex-wrap gap-1.5">
         {PRESETS.map((pre) => (
           <button

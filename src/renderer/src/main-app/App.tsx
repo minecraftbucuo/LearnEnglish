@@ -119,7 +119,10 @@ export default function App(): React.JSX.Element {
             <Info size={14}/>{updates.version ? <span className="text-teal-300">有新版本</span> : 'v' + __APP_VERSION__}
           </button>
           <button className="tool theme-toggle" title={theme === 'dark' ? '切换到浅色' : '切换到深色'}
-            onClick={(e) => void chooseTheme(e, theme === 'dark' ? 'light' : 'dark')}>
+            onClick={(e) => {
+              if (e.detail) e.currentTarget.blur()
+              void chooseTheme(e, theme === 'dark' ? 'light' : 'dark')
+            }}>
             <Sun className="theme-sun"/><Moon className="theme-moon"/>
           </button>
         </footer>

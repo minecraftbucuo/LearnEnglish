@@ -88,3 +88,46 @@
   from { clip-path: circle(0 at var(--reveal-center)); }
   to { clip-path: circle(var(--reveal-radius) at var(--reveal-center)); }
 }
+
+.rise-in, details[open] > :not(summary), .rating-actions button {
+  animation: rise-in .28s var(--ease-out) backwards;
+}
+@keyframes rise-in {
+  from { transform: translateY(10px); opacity: 0; }
+}
+.filter-drawer {
+  display: grid;
+  grid-template-rows: 1fr;
+  transition: grid-template-rows .26s var(--ease-out), opacity .2s;
+}
+.filter-drawer[aria-hidden=true] { grid-template-rows: 0fr; opacity: 0; }
+.entry-panel { animation: open-detail .28s var(--ease-out); }
+@keyframes open-detail {
+  from { transform: translateX(26px); opacity: .2; }
+}
+
+.study-start, .study-start svg, .practice-action svg, .rating-actions button {
+  transition: transform .25s var(--ease-pop), background-color .18s;
+}
+.study-start:hover svg { transform: translateX(4px); }
+.practice-action:enabled:hover, .rating-actions button:hover { transform: translateY(-3px); }
+.practice-action:enabled:hover svg:first-child { transform: rotate(-8deg) scale(1.12); }
+.practice-action:enabled:hover svg:last-child { transform: translate(2px, -2px); color: var(--accent); }
+.study-start:active, .practice-action:enabled:active, .rating-actions button:active { transform: scale(.97); }
+.rating-actions button:nth-child(2) { animation-delay: .035s; }
+.rating-actions button:nth-child(3) { animation-delay: .07s; }
+.rating-actions button:nth-child(4) { animation-delay: .105s; }
+.study-card { animation: deal-card .27s var(--ease-out); }
+.study-card[data-revealed] { animation: show-answer .34s var(--ease-out); }
+.retry-input { animation: retry .28s ease-out; }
+@keyframes deal-card {
+  from { opacity: .1; transform: translateX(24px) rotate(.8deg); }
+}
+@keyframes show-answer {
+  from { opacity: .35; transform: perspective(950px) rotateX(-11deg) scale(.965); }
+}
+@keyframes retry {
+  25% { transform: translateX(-5px); }
+  50% { transform: translateX(4px); }
+  75% { transform: translateX(-2px); }
+}

@@ -203,7 +203,7 @@ export function ReviewPage({
           </header>
           {error && <button className="mt-3 text-red-400" onClick={() => void load()}>读取失败，重试</button>}
           {phase === 'done' && (
-            <div role="status" className="mt-4 flex items-center gap-2 bg-teal-500/10 px-4 py-3 text-sm text-teal-300">
+            <div role="status" className="rise-in mt-4 flex items-center gap-2 bg-teal-500/10 px-4 py-3 text-sm text-teal-300">
               <CheckCircle2 size={18} />本轮完成 · {new Set(history.map((h) => h.entryId)).size} 张 · 作答 {history.length} 次
               <button onClick={() => void handleBack()} className="ml-auto flex items-center gap-2"><Undo2 size={15}/>重评上一张</button>
             </div>
@@ -224,7 +224,7 @@ export function ReviewPage({
                 </div>
                 <progress max="100" value={progress} className="study-progress" />
               </div>
-              <button onClick={() => left ? void start('daily') : onOpenWords()} className="flex h-11 items-center gap-4 rounded-md bg-teal-700 px-5 text-sm font-medium text-white hover:bg-teal-600">
+              <button onClick={() => left ? void start('daily') : onOpenWords()} className="study-start flex h-11 items-center gap-4 rounded-md bg-teal-700 px-5 text-sm font-medium text-white hover:bg-teal-600">
                 {left ? '开始今日学习' : '打开生词本'}<ArrowRight size={17}/>
               </button>
             </div>
@@ -241,7 +241,7 @@ export function ReviewPage({
               ['dictation', '听写练习', Headphones, 'text-orange-400']
             ] as const).map(([kind, label, Icon, color]) => (
               <button key={kind} onClick={() => void start(kind)} disabled={!learned}
-                className="flex items-center gap-3 rounded-lg border border-zinc-800 bg-zinc-900 px-4 py-4 text-sm font-medium transition enabled:hover:border-teal-500 disabled:opacity-50">
+                className="practice-action flex items-center gap-3 rounded-lg border border-zinc-800 bg-zinc-900 px-4 py-4 text-sm font-medium transition enabled:hover:border-teal-500 disabled:opacity-50">
                 <Icon size={20} className={color} />{label}<ArrowUpRight size={15} className="ml-auto text-zinc-500" />
               </button>
             ))}
@@ -381,6 +381,9 @@ function ReviewSession({
       if (e.defaultPrevented || e.isComposing || e.repeat || e.ctrlKey || e.altKey || e.metaKey) return
       if (e.target instanceof HTMLElement &&
         (e.target.isContentEditable || e.target.closest('input, textarea, [role="combobox"], [role="dialog"]'))) return
+      // 点击当前学习页返回会话后，空格仍用于翻卡；其他导航按钮保留键盘激活行为。
+      if (e.key === ' ' && e.target instanceof HTMLElement &&
+          e.target.closest('nav button:not([aria-current]), footer, summary')) return
       // ← 回到上一张重新评分；→ 保持上一次的选择进入下一张
       //（拼写输入框内由输入框拦截按键，不会到这里）
       if (e.key === 'ArrowLeft') {
@@ -507,7 +510,8 @@ function ReviewSession({
         </button>
         {/* 卡片 */}
         <div
-          className={`flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto rounded-lg border border-zinc-800 bg-zinc-900 [overflow-wrap:anywhere] ${!showBack ? 'justify-safe-center' : ''} ${recallLike && !flipped ? 'cursor-pointer' : ''}`}
+          data-revealed={(showBack && !card.preview) || undefined}
+          className={`study-card flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto rounded-lg border border-zinc-800 bg-zinc-900 [overflow-wrap:anywhere] ${!showBack ? 'justify-safe-center' : ''} ${recallLike && !flipped ? 'cursor-pointer' : ''}`}
           onClick={(e) => {
             if (recallLike && !flipped && !(e.target as HTMLElement).closest('button') && !window.getSelection()?.toString()) setFlipped(true)
           }}
@@ -533,7 +537,7 @@ function ReviewSession({
                   className="mt-7 flex w-full max-w-sm flex-col items-center gap-2.5"
                   onClick={(e) => e.stopPropagation()}
                 >
-                  <div className="flex w-full items-center gap-2">
+                  <div className={`flex w-full items-center gap-2 ${spellingStatus === 'wrong' ? 'retry-input' : ''}`}>
                     <input
                       ref={inputRef}
                       autoFocus
@@ -574,7 +578,7 @@ function ReviewSession({
                 <div className="mt-3 text-center text-sm text-red-400">不对，再想想（回车重试）</div>
               )}
               {spellingStatus === 'correct' && (
-                <div className="mt-3 flex items-center gap-2 text-sm text-teal-300"><CheckCircle2 size={16}/>拼写正确</div>
+                <div className="rise-in mt-3 flex items-center gap-2 text-sm text-teal-300"><CheckCircle2 size={16}/>拼写正确</div>
               )}
             </>
           ) : (
@@ -614,7 +618,7 @@ function ReviewSession({
 
         {/* 背面内容 */}
         {showBack && (
-          <div className="border-t border-zinc-800 px-6 py-5">
+          <div className="rise-in border-t border-zinc-800 px-6 py-5">
             {s && (answerText || s.equivalents?.length) ? (
               <div className="space-y-3">
                 {s.equivalents?.map((v) => <div key={v.en} className="text-center">{v.en} <button className="tool align-middle" title="朗读" onClick={() => speak(v.en)}><Volume2 /></button></div>)}
@@ -697,7 +701,7 @@ function ReviewSession({
         </button>
       )}
       {grading && recallLike && (
-        <div className="mx-auto mt-4 grid w-full max-w-2xl grid-cols-4 gap-2.5">
+        <div className="rating-actions mx-auto mt-4 grid w-full max-w-2xl grid-cols-4 gap-2.5">
           {SELF_RATINGS.map((r) => (
             <button
               key={r.rating}
@@ -720,7 +724,7 @@ function ReviewSession({
         </div>
       )}
       {grading && !recallLike && (
-        <div className="mt-4 flex justify-center gap-2.5">
+        <div className="rating-actions mt-4 flex justify-center gap-2.5">
           <button
             onClick={() => void onAnswer(1, mode)}
             className="flex items-center gap-2 rounded-xl bg-violet-600 px-8 py-2.5 text-sm font-medium text-white shadow-sm transition hover:bg-violet-500"

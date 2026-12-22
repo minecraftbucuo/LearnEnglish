@@ -159,31 +159,33 @@ export function LibraryPage({
             <button className="tool" title="筛选" aria-pressed={filtersOpen || filtered}
               aria-expanded={filtersOpen} onClick={() => setFiltersOpen(!filtersOpen)}><SlidersHorizontal /></button>
           </div>
-          {filtersOpen && (
-            <div className="mt-3 flex flex-wrap items-center gap-2 text-xs text-zinc-300">
-              <Choice compact label="类型" value={type} onChange={setType} options={[
-                { value: 'all', label: '全部类型' }, { value: 'word', label: '单词' }, { value: 'sentence', label: '句子' }
-              ]} />
-              <Choice<ReviewWordStatus | ''> compact label="学习状态" value={status ?? ''} onChange={(next) => {
-                setStatus(next || null)
-                setMasteredOnly(false)
-              }} options={[
-                { value: '', label: '全部状态' }, { value: 'new', label: '未学' }, { value: 'due', label: '待复习' },
-                { value: 'today', label: '今日新学' }, { value: 'learned', label: '已学' }
-              ]} />
-              <Choice<NonNullable<typeof datePreset> | ''> compact label="添加日期" value={datePreset ?? ''} onChange={(value) => {
-                if (!value) clearDate()
-                else setDate(value, value === 'day' ? dayStr(new Date()) : undefined)
-              }} options={[
-                { value: '', label: '全部时间' }, { value: 'today', label: '今天' }, { value: '7d', label: '近 7 天' },
-                { value: '30d', label: '近 30 天' }, { value: 'day', label: '指定日期' }
-              ]} />
-              {datePreset === 'day' && <input className={field} aria-label="指定日期" type="date" value={dateRange.from ?? ''}
-                onChange={(e) => e.target.value ? setDate('day', e.target.value) : clearDate()} />}
-              <label><input type="checkbox" className="mr-1 accent-teal-600" checked={starredOnly} onChange={() => setStarredOnly(!starredOnly)} />重点</label>
-              <label><input type="checkbox" className="mr-1 accent-teal-600" checked={masteredOnly} onChange={() => {setMasteredOnly(!masteredOnly); setStatus(null)}} />熟记</label>
+          <div className="filter-drawer" aria-hidden={!filtersOpen} inert={!filtersOpen}>
+            <div className="min-h-0 overflow-hidden">
+              <div className="flex flex-wrap items-center gap-2 px-1 pt-3 pb-1 text-xs text-zinc-300">
+                <Choice compact label="类型" value={type} onChange={setType} options={[
+                  { value: 'all', label: '全部类型' }, { value: 'word', label: '单词' }, { value: 'sentence', label: '句子' }
+                ]} />
+                <Choice<ReviewWordStatus | ''> compact label="学习状态" value={status ?? ''} onChange={(next) => {
+                  setStatus(next || null)
+                  setMasteredOnly(false)
+                }} options={[
+                  { value: '', label: '全部状态' }, { value: 'new', label: '未学' }, { value: 'due', label: '待复习' },
+                  { value: 'today', label: '今日新学' }, { value: 'learned', label: '已学' }
+                ]} />
+                <Choice<NonNullable<typeof datePreset> | ''> compact label="添加日期" value={datePreset ?? ''} onChange={(value) => {
+                  if (!value) clearDate()
+                  else setDate(value, value === 'day' ? dayStr(new Date()) : undefined)
+                }} options={[
+                  { value: '', label: '全部时间' }, { value: 'today', label: '今天' }, { value: '7d', label: '近 7 天' },
+                  { value: '30d', label: '近 30 天' }, { value: 'day', label: '指定日期' }
+                ]} />
+                {datePreset === 'day' && <input className={field} aria-label="指定日期" type="date" value={dateRange.from ?? ''}
+                  onChange={(e) => e.target.value ? setDate('day', e.target.value) : clearDate()} />}
+                <label><input type="checkbox" className="mr-1 accent-teal-600" checked={starredOnly} onChange={() => setStarredOnly(!starredOnly)} />重点</label>
+                <label><input type="checkbox" className="mr-1 accent-teal-600" checked={masteredOnly} onChange={() => {setMasteredOnly(!masteredOnly); setStatus(null)}} />熟记</label>
+              </div>
             </div>
-          )}
+          </div>
           {filtered && <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-teal-300">
             {type !== 'all' && <span>{type === 'word' ? '单词' : '句子'}</span>}
             {status && <span>{{ new: '未学', today: '今日新学', due: '待复习', learned: '已学' }[status]}</span>}
@@ -418,7 +420,7 @@ function EntryDetail({
   }
   return (
     <aside
-      className="flex shrink-0 flex-col border-l border-zinc-800 bg-zinc-900"
+      className="entry-panel flex shrink-0 flex-col border-l border-zinc-800 bg-zinc-900"
       style={{ width, maxWidth: 'calc(100% - 248px)' }}
     >
       <div className="flex items-center gap-1 border-b border-zinc-800 px-3 py-2">
