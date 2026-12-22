@@ -5,6 +5,8 @@ allowBuilds:
   electron-winstaller: false
   esbuild: true
   koffi: true
+  # 已包含编译后的 JS，preinstall 只会通过 npx 再次检查包管理器。
+  msedge-tts: false
 
 # pnpm ≥10 标准键：allowBuilds 在部分版本不生效，导致 electron 二进制下载脚本被跳过
 onlyBuiltDependencies:

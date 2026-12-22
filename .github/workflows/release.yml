@@ -6,12 +6,16 @@ on:
   push:
     tags:
       - 'v*'
+    branches: [master]
+    paths: ['.github/workflows/release.yml', 'pnpm-workspace.yaml']
 
 permissions:
   contents: write
 
 jobs:
   release:
+    if: >-
+      github.ref_type == 'tag' || contains(github.event.head_commit.message, 'Release-Retry: v')
     strategy:
       fail-fast: false
       matrix:
@@ -19,6 +23,18 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: 重试仅允许变动构建配置，不移动原版本标签
+        if: github.ref_type == 'branch'
+        shell: bash
+        run: |
+          tag="v$(node -p "require('./package.json').version")"
+          git log -1 --format='%B' | grep -Fx "Release-Retry: $tag"
+          git merge-base --is-ancestor "refs/tags/$tag" HEAD
+          git diff --exit-code "refs/tags/$tag" HEAD -- . ':(exclude).github/workflows/release.yml' ':(exclude)pnpm-workspace.yaml'
 
       - uses: pnpm/action-setup@v4
         with:
@@ -34,7 +50,7 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm test
 
-      - run: pnpm run dist
+      - run: pnpm run dist --publish always
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
@@ -53,21 +69,23 @@ jobs:
           script: |
             const { execFileSync } = require('node:child_process')
             const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).trimEnd()
-            const tag = context.ref.slice('refs/tags/'.length)
+            const version = require('./package.json').version
+            const retry = context.ref === 'refs/heads/master'
+            const tag = retry ? 'v' + version : context.ref.slice('refs/tags/'.length)
+            const ref = 'refs/tags/' + tag
             const [kind, name, notes] = git('for-each-ref',
-              '--format=%(objecttype)%00%(subject)%00%(contents:body)', context.ref).split('\0')
+              '--format=%(objecttype)%00%(subject)%00%(contents:body)', ref).split('\0')
             const marker = '\n\nRelease: publish'
             if (kind !== 'tag' || !notes?.endsWith(marker)) {
               core.info('没有明确的正式发布指令，保留草稿。')
               return
             }
 
-            const version = require('./package.json').version
             const body = notes.slice(0, -marker.length).trim()
             if (!/^v\d+\.\d+\.\d+$/.test(tag) || tag !== 'v' + version || !name || !body) {
               throw new Error('需要匹配 package.json 的正式版标签、标题和更新说明。')
             }
-            if (git('rev-parse', context.ref + '^{commit}') !== git('rev-parse', 'HEAD')) {
+            if (!retry && git('rev-parse', ref + '^{commit}') !== git('rev-parse', 'HEAD')) {
               throw new Error('标签和本次构建的提交不一致。')
             }
             git('merge-base', '--is-ancestor', 'HEAD', 'origin/master')
