@@ -9,6 +9,7 @@ import type {
 } from '@shared/types'
 import {
   answer,
+  backupDb,
   addEntryChat,
   deleteEntry,
   deleteEntryChat,
@@ -206,6 +207,11 @@ export function registerIpc(): void {
     testProvider(provider, useVision)
   )
   ipcMain.handle(CH.STORAGE_INFO, () => getStorageInfo())
+  ipcMain.handle(CH.STORAGE_BACKUP, async () => {
+    const file = await backupDb()
+    shell.showItemInFolder(file)
+    return file
+  })
 
   // ---- 截图 ----
   ipcMain.handle(

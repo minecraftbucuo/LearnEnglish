@@ -137,6 +137,7 @@ export interface Api {
   settingsSet(patch: Partial<AppSettings>): Promise<AppSettings>
   providerTest(p: ProviderConfig, useVision?: boolean): Promise<ProviderTestResult>
   storageInfo(): Promise<StorageInfo>
+  backupDb(): Promise<string>
 
   // ---- 截图 ----
   screenshotConfirm(rect: SelectionRect): Promise<void>

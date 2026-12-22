@@ -57,6 +57,7 @@ export function SettingsPage(): React.JSX.Element {
   const [settings, setSettings] = useState<AppSettings | null>(null)
   const [saved, setSaved] = useState(false)
   const [storage, setStorage] = useState<StorageInfo | null>(null)
+  const [backingUp, setBackingUp] = useState(false)
 
   useEffect(() => {
     void window.api.settingsGet().then(setSettings)
@@ -152,6 +153,22 @@ export function SettingsPage(): React.JSX.Element {
             className="mt-3 rounded-lg border border-zinc-700 px-3 py-1.5 text-xs text-zinc-300 transition hover:border-teal-500 hover:text-teal-300"
           >
             📂 打开数据文件夹
+          </button>
+          <button
+            disabled={backingUp}
+            className="ml-2 mt-3 rounded-lg bg-teal-700 px-3 py-1.5 text-xs text-white hover:bg-teal-600 disabled:opacity-50"
+            onClick={async () => {
+              setBackingUp(true)
+              try {
+                await window.api.backupDb()
+              } catch (err) {
+                await window.api.alert('备份失败', String(err))
+              } finally {
+                setBackingUp(false)
+              }
+            }}
+          >
+            {backingUp ? '备份中…' : '备份词库'}
           </button>
         </Section>
 

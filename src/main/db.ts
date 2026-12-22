@@ -1,7 +1,6 @@
 import path from 'node:path'
-import { rmSync, unlinkSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, unlinkSync } from 'node:fs'
 import Database from 'better-sqlite3'
-import { app } from 'electron'
 import type {
   EntriesFilter,
   Entry,
@@ -64,9 +63,36 @@ const REVIEW_STATE_SQL = `
     );
   `
 
-export function initDb(): void {
-  db = new Database(path.join(app.getPath('userData'), 'learn-english.db'))
+export async function backupDb(automatic = false): Promise<string> {
+  if (db.memory) throw new Error('无法备份内存数据库')
+  const dir = path.join(path.dirname(db.name), 'backups')
+  mkdirSync(dir, { recursive: true })
+  const stamp = nowIso().replace(/:/g, '-')
+  const filename = automatic ? 'daily-' + localDateStr(new Date()) + '.db' : 'manual-' + stamp + '.db'
+  const dest = path.join(dir, filename)
+  if (automatic && existsSync(dest)) return dest
+  const temp = dest + '.tmp'
+  try {
+    await db.backup(temp)
+    renameSync(temp, dest)
+  } catch (err) {
+    rmSync(temp, { force: true })
+    throw err
+  }
+  if (automatic) {
+    const daily = readdirSync(dir).filter((f) => /^daily-\d{4}-\d{2}-\d{2}\.db$/.test(f)).sort()
+    for (const name of daily.slice(0, -7)) unlinkSync(path.join(dir, name))
+  }
+  return dest
+}
+
+export async function initDb(filename: string): Promise<Database.Database> {
+  db = new Database(filename)
+  answerUndoStack.length = 0
   db.pragma('journal_mode = WAL')
+  if (!db.memory && db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'entries'").get()) {
+    await backupDb(true)
+  }
   db.exec(`
     CREATE TABLE IF NOT EXISTS entries (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -149,7 +175,7 @@ export function initDb(): void {
       }
     }
     try {
-      rmSync(path.join(app.getPath('userData'), 'images'), { recursive: true, force: true })
+      rmSync(path.join(path.dirname(filename), 'images'), { recursive: true, force: true })
     } catch {
       // 目录可能不存在
     }
@@ -162,6 +188,7 @@ export function initDb(): void {
     db.prepare("UPDATE entries SET source = 'selection' WHERE source = 'screenshot'").run()
     console.log(`[db] 已把 ${shotRows.c} 条 screenshot 来源词条并入 selection`)
   }
+  return db
 }
 
 // ---------- 行映射 ----------

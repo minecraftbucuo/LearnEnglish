@@ -48,6 +48,7 @@ export const CH = {
   SETTINGS_SET: 'settings:set',
   PROVIDER_TEST: 'provider:test',
   STORAGE_INFO: 'storage:info',
+  STORAGE_BACKUP: 'storage:backup',
   SCREENSHOT_CONFIRM: 'screenshot:confirm',
   SCREENSHOT_CANCEL: 'screenshot:cancel',
   APP_OPEN_MAIN: 'app:openMain',

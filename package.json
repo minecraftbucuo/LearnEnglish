@@ -8,6 +8,7 @@
   "type": "module",
   "scripts": {
     "dev": "electron-vite dev",
+    "test": "node scripts/test.mjs",
     "build": "electron-vite build",
     "typecheck": "tsc --noEmit -p tsconfig.node.json --composite false && tsc --noEmit -p tsconfig.web.json --composite false",
     "preview": "electron-vite preview",
@@ -38,6 +39,7 @@
     "react-markdown": "^10.1.0",
     "remark-gfm": "^4.0.1",
     "tailwindcss": "^4.1.13",
+    "tsx": "^4.23.16",
     "typescript": "^5.9.2",
     "vite": "^7.0.0"
   }

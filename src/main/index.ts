@@ -1,4 +1,5 @@
-import { app } from 'electron'
+import { app, dialog } from 'electron'
+import { join } from 'node:path'
 import { initDb } from './db'
 import { getSettings } from './settings'
 import { registerIpc } from './ipc'
@@ -25,8 +26,14 @@ if (!gotLock) {
 } else {
   app.on('second-instance', () => showMainWindow())
 
-  app.whenReady().then(() => {
-    initDb()
+  app.whenReady().then(async () => {
+    try {
+      await initDb(join(app.getPath('userData'), 'learn-english.db'))
+    } catch (err) {
+      dialog.showErrorBox('词库初始化或备份失败', String(err))
+      app.quit()
+      return
+    }
     registerIpc()
     createMainWindow()
     createPopupWindow()
