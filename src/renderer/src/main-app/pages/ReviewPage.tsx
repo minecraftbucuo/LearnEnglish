@@ -127,7 +127,10 @@ export function ReviewPage({
               !!(c.entry.structured?.definitionZh || c.entry.structured?.translation)
           )
         : cards
-    if (!pool.length) return
+    if (!pool.length) {
+      await window.api.alert(m === 'spelling' ? '没有可拼写的英文词条' : '暂无可练习的词条')
+      return
+    }
     setMode(m)
     setPractice(true)
     setDoneCount(null)
@@ -247,7 +250,7 @@ export function ReviewPage({
     } else {
       setQueue((qs) => qs.map((c, i) => (i === h.cardIndex ? { ...h.cardSnapshot } : c)))
     }
-    setSlippedIds((ids) => {
+    if (!h.mastered && h.rating !== 3) setSlippedIds((ids) => {
       const i = ids.lastIndexOf(h.entryId)
       return i < 0 ? ids : [...ids.slice(0, i), ...ids.slice(i + 1)]
     })
@@ -388,6 +391,8 @@ export function ReviewPage({
 
   return (
     <ReviewSession
+      key={idx}
+      active={active}
       cards={queue}
       index={idx}
       mode={mode}
@@ -428,6 +433,7 @@ function blankExample(exEn: string, word: string): { text: string; blanked: bool
 }
 
 function ReviewSession({
+  active,
   cards,
   index,
   mode,
@@ -440,6 +446,7 @@ function ReviewSession({
   onReveal,
   onExit
 }: {
+  active: boolean
   cards: SessionCard[]
   index: number
   mode: ReviewMode
@@ -465,12 +472,6 @@ function ReviewSession({
     if (card?.isNew && !practice) void window.api.reviewIntroduced(card.entry.id)
   }, [card, practice])
 
-  useEffect(() => {
-    setFlipped(false)
-    setSpellingInput('')
-    setSpellingStatus('typing')
-  }, [index])
-
   const entry = card.entry
   const s = entry.structured
   const isZh = isZhText(entry.text)
@@ -484,11 +485,22 @@ function ReviewSession({
 
   // 拼写输入框：换卡后自动聚焦
   useEffect(() => {
-    if (spelling && spellingStatus === 'typing') inputRef.current?.focus()
-  }, [spelling, spellingStatus, index])
+    if (active && spelling && spellingStatus === 'typing') inputRef.current?.focus()
+  }, [active, spelling, spellingStatus])
+
+  // 卡片切换会卸载当前会话视图；切页时暂停，避免旧定时器跳过下一张。
+  useEffect(() => {
+    if (!active || spellingStatus !== 'correct') return
+    const timer = window.setTimeout(() => void onAnswer(3, 'spelling'), 650)
+    return () => window.clearTimeout(timer)
+  }, [active, spellingStatus, onAnswer])
 
   useEffect(() => {
+    if (!active) return
     const onKey = (e: KeyboardEvent): void => {
+      if (e.defaultPrevented || e.isComposing || e.repeat || e.ctrlKey || e.altKey || e.metaKey) return
+      if (e.target instanceof HTMLElement &&
+        (e.target.isContentEditable || e.target.closest('input, textarea, select, [role="dialog"]'))) return
       // ← 回到上一张重新评分；→ 保持上一次的选择进入下一张
       //（拼写输入框内由输入框拦截按键，不会到这里）
       if (e.key === 'ArrowLeft') {
@@ -513,10 +525,11 @@ function ReviewSession({
       }
       // 识记类：翻面后数字键自评（认识/模糊/不认识/熟记）
       if (recallLike) {
-        if (flipped && ['1', '2', '3', '4'].includes(e.key)) {
+        const choice = SELF_RATINGS.find((r) => r.key === e.key)
+        if (flipped && (choice || e.key === '4')) {
           e.preventDefault()
-          if (e.key === '4') void onAnswer(3, mode, true)
-          else void onAnswer(Number(e.key) as Rating, mode)
+          if (choice) void onAnswer(choice.rating, mode)
+          else void onAnswer(3, mode, true)
         }
         return
       }
@@ -536,7 +549,7 @@ function ReviewSession({
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [recallLike, mode, flipped, spellingStatus, canBack, onBack, canForward, onForward, onAnswer])
+  }, [active, recallLike, mode, flipped, spellingStatus, canBack, onBack, canForward, onForward, onAnswer])
 
   /** 忽略大小写、连续空白与末尾标点后比较 */
   function normalize(text: string): string {
@@ -552,10 +565,6 @@ function ReviewSession({
     const ok = normalize(spellingInput) === normalize(entry.text) && spellingInput.trim() !== ''
     if (ok) {
       setSpellingStatus('correct')
-      setTimeout(() => {
-        setSpellingStatus('typing')
-        void onAnswer(3, 'spelling')
-      }, 650)
     } else {
       setSpellingStatus('wrong')
       // 保留内容并全选，方便直接改
@@ -650,6 +659,7 @@ function ReviewSession({
                         if (spellingStatus === 'wrong') setSpellingStatus('typing')
                       }}
                       onKeyDown={(e) => {
+                        if (e.nativeEvent.isComposing) return
                         if (e.key === 'Enter') submitSpelling()
                         if (e.key === 'Escape') giveUp()
                         e.stopPropagation()

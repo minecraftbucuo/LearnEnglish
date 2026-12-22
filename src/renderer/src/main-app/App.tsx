@@ -130,7 +130,7 @@ export default function App(): React.JSX.Element {
         {tab === 'library' && <LibraryPage key={refreshKey} initialStatus={libraryStatus} />}
         {/* 学习页常驻挂载：切走再切回，进行中的会话不重置 */}
         <div className={`h-full ${tab === 'review' ? '' : 'hidden'}`}>
-          <ReviewPage active={tab === 'review'} onOpenWords={openWords} />
+          <ReviewPage active={tab === 'review' && !aboutOpen} onOpenWords={openWords} />
         </div>
         {tab === 'stats' && <StatsPage key={refreshKey} />}
         {tab === 'settings' && <SettingsPage key={refreshKey} />}
