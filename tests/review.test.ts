@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { answer, answerBook, bookHistory, bookProgress, getEntryById, getPracticeQueue, getReviewQueue, getReviewStats, initDb, personalDefinitions,
-  listEntries, saveStructured, setMastered, setStarred, setSuspended, undoAnswer, upsertLookup } from '../src/main/db'
+  collectionCounts, listEntries, saveStructured, setMastered, setStarred, setSuspended, undoAnswer, upsertLookup } from '../src/main/db'
 
 function add(text: string) {
   const entry = upsertLookup({ text, type: 'word', source: 'manual' })
@@ -9,6 +9,28 @@ function add(text: string) {
 }
 
 const book = { id: 'one', title: '试学', words: [{ word: 'review', meaning: '复习' }, { word: 'test', meaning: '测试' }] }
+
+test('个人词库自动分类词句，加星切换不复制讲解、计次或改变暂停状态', async (t) => {
+  const db = await initDb(':memory:')
+  t.after(() => db.close())
+  const s = upsertLookup({ text: 'My father is here.', type: 'sentence', source: 'manual' })
+  saveStructured(s.id, { translation: '我的父亲在这里。' }, '句子讲解')
+  const id = add('father')
+  answerBook(book.words[0], 3, false, 10)
+  assert.deepEqual(collectionCounts(), { starred: 1, unstarred: 1, fresh: 1, due: 0 })
+  assert.deepEqual(listEntries({ collection: 'unstarred' }).map((e) => e.id), [s.id])
+  assert.deepEqual(listEntries({ collection: 'starred' }).map((e) => e.id), [id])
+  setStarred(s.id, true)
+  setSuspended(id, true)
+  assert.equal(getReviewQueue(10).newCards[0].entry.id, s.id)
+  assert.deepEqual(collectionCounts(), { starred: 2, unstarred: 0, fresh: 1, due: 0 })
+  setStarred(s.id, false)
+  const [restored] = listEntries({ collection: 'unstarred', type: 'sentence' })
+  assert.equal(restored.markdown, '句子讲解')
+  assert.equal(restored.lookupCount, 1)
+  assert.equal(getReviewQueue(10).newRemaining, 0)
+  assert.equal(listEntries().length, 3)
+})
 
 test('个人重点优先，词书卡不伪造查询，跨书共享进度，暂停不会退还名额', async (t) => {
   const db = await initDb(':memory:')

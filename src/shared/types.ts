@@ -1,7 +1,7 @@
 // 主进程与渲染进程共享的类型定义
 
 import type { EdgeVoice } from './speech'
-import type { LocalMatch, LookupMode } from './books'
+import type { Collection, LocalMatch, LookupMode } from './books'
 
 export type EntryType = 'word' | 'sentence'
 export type EntrySource = 'selection' | 'manual'
@@ -63,6 +63,7 @@ export interface EntriesFilter {
   query?: string
   type?: EntryType | 'all'
   starredOnly?: boolean
+  collection?: Collection
   queriedOnly?: boolean
   masteredOnly?: boolean // 只看熟记的词条
   reviewStatus?: ReviewWordStatus

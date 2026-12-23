@@ -4,7 +4,7 @@ import { CH } from '@shared/channels'
 import type { Rating } from '@shared/types'
 import { Books } from './books'
 import { exportCsv, previewImport } from './book-data'
-import { answerBook, bookHistory, bookProgress, personalDefinitions } from './db'
+import { answerBook, bookHistory, bookProgress, collectionCounts, personalDefinitions } from './db'
 import { getSettings, setSettings } from './settings'
 import { broadcast } from './windows'
 
@@ -22,7 +22,7 @@ export function registerBooks(dataDir: string): void {
   app.once('will-quit', () => books.cancel())
   ipcMain.handle(CH.BOOK_LIST, () => {
     const history = bookHistory()
-    return { transfer: books.transfer, books: books.list().map((info) => {
+    return { collections: collectionCounts(), transfer: books.transfer, books: books.list().map((info) => {
       const book = books.get(info.id)
       return book ? { ...info, progress: bookProgress(book, history) } : info
     }) }

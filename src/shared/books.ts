@@ -42,4 +42,6 @@ export interface ImportPreview {
 }
 
 export interface BookTransfer { id: string; percent: number }
+export type Collection = 'starred' | 'unstarred'
+export interface CollectionCounts { starred: number; unstarred: number; fresh: number; due: number }
 export type LookupMode = 'online' | 'local' | 'offline'

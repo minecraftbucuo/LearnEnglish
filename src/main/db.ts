@@ -18,7 +18,7 @@ import type {
 import { preview, schedule } from '@shared/srs'
 import { isZhContent } from '@shared/text'
 import { isSingleWord, isZhShort } from './prompts'
-import type { BookInfo, BookWord, WordBook } from '@shared/books'
+import type { BookInfo, BookWord, CollectionCounts, WordBook } from '@shared/books'
 
 let db: Database.Database
 
@@ -404,6 +404,18 @@ function localDayEndIso(day: string): string | null {
   return dt.toISOString()
 }
 
+// 下载、初识和仅因词书学习保存的卡不属于个人查询历史。
+const UNSTARRED_QUERIES = 'is_starred = 0 AND lookup_count > 0'
+
+export function collectionCounts(): CollectionCounts {
+  return db.prepare(`SELECT
+    COUNT(*) FILTER (WHERE is_starred = 1) AS starred,
+    COUNT(*) FILTER (WHERE ${UNSTARRED_QUERIES}) AS unstarred,
+    COUNT(*) FILTER (WHERE is_starred AND NOT suspended AND NOT mastered AND NOT ${SEEN}) AS fresh,
+    COUNT(*) FILTER (WHERE is_starred AND NOT suspended AND NOT mastered AND ${SEEN} AND r.due_at <= ?) AS due
+    FROM entries LEFT JOIN review_state r ON entries.id = r.entry_id`).get(nowIso()) as CollectionCounts
+}
+
 export function listEntries(filter: EntriesFilter = {}): Entry[] {
   const {
     query,
@@ -426,7 +438,8 @@ export function listEntries(filter: EntriesFilter = {}): Entry[] {
     conds.push('type = ?')
     params.push(type)
   }
-  if (starredOnly) conds.push('is_starred = 1')
+  if (starredOnly || filter.collection === 'starred') conds.push('is_starred = 1')
+  if (filter.collection === 'unstarred') conds.push(UNSTARRED_QUERIES)
   if (filter.queriedOnly) conds.push('lookup_count > 0')
   if (masteredOnly) conds.push('mastered = 1')
   const fromIso = createdFrom ? localDayStartIso(createdFrom) : null

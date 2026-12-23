@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Check, CheckCheck, ChevronLeft, ChevronRight, Pause, Play, RefreshCw, Search, SlidersHorizontal, Star, Trash2, Volume2, X } from 'lucide-react'
+import { ArrowLeft, Check, CheckCheck, ChevronLeft, ChevronRight, Pause, Play, RefreshCw, Search, SlidersHorizontal, Star, Trash2, Volume2, X } from 'lucide-react'
+import type { Collection } from '@shared/books'
 import type { EntriesFilter, Entry, EntryChat, EntryType, ReviewWordStatus } from '@shared/types'
 import { fmtDateTime, isZhText, speak } from '../../utils'
 import { EmText } from '../../components/EmText'
@@ -10,10 +11,12 @@ import { Md } from '../../components/Md'
 type TypeFilter = EntryType | 'all'
 
 export function LibraryPage({
-  initialStatus, initialId
+  initialStatus, initialId, collection, onCollection
 }: {
   initialStatus?: ReviewWordStatus
   initialId?: number
+  collection?: Collection
+  onCollection?: (group?: Collection) => void
 }): React.JSX.Element {
   const [entries, setEntries] = useState<Entry[]>([])
   const [selected, setSelected] = useState<Entry | null>(null)
@@ -71,7 +74,7 @@ export function LibraryPage({
   const load = useCallback(async (): Promise<void> => {
     const token = ++request.current
     const items = await window.api.entriesList({
-      query: query.trim() || undefined, type, starredOnly, masteredOnly, sort,
+      query: query.trim() || undefined, type, collection, starredOnly, masteredOnly, sort,
       reviewStatus: status ?? undefined, createdFrom, createdTo,
       limit: pageSize + 1, offset: page * pageSize
     })
@@ -79,7 +82,7 @@ export function LibraryPage({
     if (!items.length && page > 0) { setPage((n) => n - 1); return }
     setHasMore(items.length > pageSize)
     setEntries(items.slice(0, pageSize))
-  }, [query, type, starredOnly, masteredOnly, status, sort, page, createdFrom, createdTo])
+  }, [query, type, collection, starredOnly, masteredOnly, status, sort, page, createdFrom, createdTo])
 
   useEffect(() => { setPage(0) }, [query, type, starredOnly, masteredOnly, status, sort, createdFrom, createdTo])
   useEffect(() => {
@@ -90,8 +93,9 @@ export function LibraryPage({
   const refreshSelected = useCallback(async () => {
     if (!selectedId) return
     const fresh = await window.api.entryGet(selectedId)
-    setSelected((current) => current?.id === selectedId ? fresh : current)
-  }, [selectedId])
+    const moved = collection && fresh && (collection === 'starred') !== fresh.isStarred
+    setSelected((current) => current?.id === selectedId ? moved ? null : fresh : current)
+  }, [selectedId, collection])
   useEffect(() => window.api.onEntriesChanged(() => {
     void load()
     void refreshSelected()
@@ -109,8 +113,12 @@ export function LibraryPage({
     <div className="flex h-full">
       <div className="flex min-w-0 flex-1 flex-col">
         <div className="border-b border-zinc-800 p-4">
-          <div className="mb-3 flex items-center justify-between gap-2">
-            <h1 className="shrink-0 text-lg font-semibold">生词本</h1>
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            {collection && onCollection ? <div className="flex items-center gap-1">
+              <button className="tool" onClick={() => onCollection()} title="返回我的词书"><ArrowLeft/></button>
+              <Choice<Collection> compact label="个人词库分类" value={collection} onChange={onCollection}
+                options={[{ value: 'starred', label: '星标学习' }, { value: 'unstarred', label: '未加星' }]} />
+            </div> : <h1 className="shrink-0 text-lg font-semibold">生词本</h1>}
             <Choice compact className="choice-quiet" label="排序" value={sort} onChange={setSort} options={[
               { value: 'recent', label: '最近查询' }, { value: 'created', label: '添加时间' },
               { value: 'count', label: '查询次数' }, { value: 'lapses', label: '遗忘次数' },
@@ -141,10 +149,10 @@ export function LibraryPage({
                   { value: 'today', label: '今日新学' }, { value: 'learned', label: '已学' }
                 ]} />
                 <DateFilter value={dateRange} onChange={setDateRange} />
-                <label className="filter-check">
+                {!collection && <label className="filter-check">
                   <input type="checkbox" checked={starredOnly} onChange={() => setStarredOnly(!starredOnly)} />
                   <Check size={12} strokeWidth={3} />重点
-                </label>
+                </label>}
                 <label className="filter-check">
                   <input type="checkbox" checked={masteredOnly} onChange={() => { setMasteredOnly(!masteredOnly); setStatus(null) }} />
                   <Check size={12} strokeWidth={3} />熟记
@@ -166,13 +174,17 @@ export function LibraryPage({
             const meaning = e.structured?.definitionZh || e.structured?.translation || e.structured?.equivalents?.[0]?.en
             const state = e.mastered ? '熟记' : e.suspended ? '暂停' : !(e.isStarred || e.bookLearner) ? '' : !e.review?.introducedAt ? '未学' : new Date(e.review.dueAt).getTime() <= Date.now() ? '待复习' : '已学'
             return (
-              <button key={e.id} onClick={() => setSelected(e)}
-                className={`flex w-full items-center gap-3 border-b border-zinc-800 px-4 py-3 text-left transition ${
+              <div key={e.id} className={`flex w-full items-center gap-2 border-b border-zinc-800 px-4 transition ${
                   selectedId === e.id ? 'bg-teal-500/10' : 'hover:bg-zinc-800/50'}`}>
+                {collection && <button className="tool shrink-0" title={e.isStarred ? '取消星标' : '加入星标学习'}
+                  onClick={() => void window.api.entryToggleStar(e.id)}>
+                  <Star className={e.isStarred ? 'fill-amber-400 text-amber-400' : ''} />
+                </button>}
+                <button onClick={() => setSelected(e)} className="flex min-w-0 flex-1 items-center gap-3 py-3 text-left">
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-2">
                     <span className="truncate text-[15px] font-semibold">{e.text}</span>
-                    {e.isStarred && <Star size={13} className="shrink-0 fill-amber-400 text-amber-400"/>}
+                    {!collection && e.isStarred && <Star size={13} className="shrink-0 fill-amber-400 text-amber-400"/>}
                   </div>
                   <div className="mt-1 truncate text-[13px] text-zinc-400">
                     {e.structured?.phonetic && <span className="mr-2 text-zinc-500">{e.structured.phonetic}</span>}
@@ -183,7 +195,8 @@ export function LibraryPage({
                   <div className={state === '待复习' ? 'text-teal-300' : ''}>{state}</div>
                   <div className="mt-1">{sort === 'lapses' ? '遗忘 ' + (e.review?.lapses ?? 0) : '×' + e.lookupCount}</div>
                 </div>
-              </button>
+                </button>
+              </div>
             )
           })}
         </div>

@@ -92,6 +92,7 @@ export function SettingsPage(): React.JSX.Element {
 
   useEffect(() => {
     void window.api.settingsGet().then(setSettings)
+    return window.api.onSettingsChanged(setSettings)
   }, [])
 
   if (!settings)

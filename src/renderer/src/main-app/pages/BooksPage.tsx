@@ -1,18 +1,15 @@
 import { useEffect, useRef, useState } from 'react'
 import { Dialog } from '@base-ui/react/dialog'
 import { ArrowLeft, ArrowRight, BookOpen, BookPlus, Check, ChevronLeft, ChevronRight, CloudDownload,
-  FileDown, FileUp, Link2, Pause, Play, Search, Trash2, Volume2, X } from 'lucide-react'
-import type { BookInfo, BookTransfer, BookWord, ImportPreview, LookupMode } from '@shared/books'
+  FileDown, FileUp, History, Link2, Pause, Play, Star, Trash2, Volume2, X } from 'lucide-react'
+import type { BookInfo, BookTransfer, BookWord, Collection, CollectionCounts, ImportPreview } from '@shared/books'
 import type { AppSettings } from '@shared/types'
-import { Choice } from '../../components/Choice'
+import { LibraryPage } from './LibraryPage'
 import { fmtBytes, speak } from '../../utils'
 
 const primary = 'inline-flex h-9 shrink-0 items-center justify-center gap-2 rounded-md bg-teal-700 px-3 text-[13px] font-medium text-white transition hover:bg-teal-600 disabled:opacity-50'
 const secondary = 'inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-md border border-zinc-700 px-3 text-[13px] transition hover:border-teal-500 hover:text-teal-300 disabled:opacity-50'
 const input = 'h-9 min-w-0 rounded-md border border-zinc-700 bg-zinc-950 px-3 text-sm outline-none transition placeholder:text-zinc-500 focus:border-teal-500'
-const modes: { value: LookupMode; label: string }[] = [
-  { value: 'online', label: '自动 AI 讲解' }, { value: 'local', label: '本地优先，手动 AI' }, { value: 'offline', label: '仅离线' }
-]
 
 function message(err: unknown): string {
   return String(err).replace(/^.*?Error invoking remote method '[^']+': /, '').replace(/^Error: /, '')
@@ -20,11 +17,12 @@ function message(err: unknown): string {
 
 export function BooksPage({ onStudy }: { onStudy: () => void }): React.JSX.Element {
   const [list, setList] = useState<BookInfo[]>([])
+  const [collection, setCollection] = useState<Collection>()
+  const [counts, setCounts] = useState<CollectionCounts>()
   const [settings, setSettings] = useState<AppSettings>()
   const [transfer, setTransfer] = useState<BookTransfer | null>(null)
   const [importing, setImporting] = useState(false)
   const [reading, setReading] = useState<{ book: BookInfo; words: BookWord[] }>()
-  const [query, setQuery] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState('')
   const mounted = useRef(false)
@@ -34,6 +32,7 @@ export function BooksPage({ onStudy }: { onStudy: () => void }): React.JSX.Eleme
       const [data, prefs] = await Promise.all([window.api.bookList(), window.api.settingsGet()])
       setSettings(prefs)
       setList(data.books)
+      setCounts(data.collections)
       setTransfer(data.transfer)
     } catch (err) { setError(message(err)) }
   }
@@ -84,6 +83,7 @@ export function BooksPage({ onStudy }: { onStudy: () => void }): React.JSX.Eleme
     await run(b.id, () => window.api.settingsSet({ activeBook: active ? '' : b.id }))
   }
 
+  if (collection) return <LibraryPage key={collection} collection={collection} onCollection={setCollection} />
   if (reading) return <WordList {...reading} back={() => setReading(undefined)} />
   const installed = list.filter((b) => b.installed)
   const available = list.filter((b) => !b.installed)
@@ -143,26 +143,29 @@ export function BooksPage({ onStudy }: { onStudy: () => void }): React.JSX.Eleme
   return <div className="h-full overflow-y-auto">
     <div className="mx-auto max-w-5xl px-8 py-7">
       <header className="flex flex-wrap items-center justify-between gap-3">
-        <h1 className="text-xl font-semibold">离线词书</h1>
+        <h1 className="text-xl font-semibold">我的词书</h1>
         <button className={primary} onClick={() => setImporting(true)}><FileUp size={16}/>导入词表</button>
       </header>
-      <div className="mt-5 flex flex-wrap items-center gap-3 border-b border-zinc-800 pb-5">
-        <form className={input + ' flex min-w-44 flex-1 items-center gap-2 bg-zinc-900'} onSubmit={(e) => {
-          e.preventDefault()
-          if (query.trim()) void window.api.lookupText(query)
-        }}>
-          <input value={query} onChange={(e) => setQuery(e.target.value)} maxLength={500} aria-label="查询单词" placeholder="查询单词或短语" className="min-w-0 flex-1 outline-none"/>
-          <button className="tool" type="submit" title="查词" disabled={!query.trim()}><Search/></button>
-        </form>
-        <div className="flex items-center gap-2 text-xs text-zinc-500">查词模式
-          {settings && <Choice label="查词模式" value={settings.lookupMode} options={settings.providers.length ? modes :
-            modes.map((m) => m.value === 'online' ? { ...m, label: '自动 AI（未配置）' } : m)} className="w-48"
-            onChange={(lookupMode) => void run('mode', () => window.api.settingsSet({ lookupMode }))} />}
-        </div>
-      </div>
       {error && <div role="alert" className="mt-4 flex items-center justify-between gap-2 text-sm text-red-400"><span className="break-all">{error}</span><button className="tool" title="关闭提示" onClick={() => setError('')}><X/></button></div>}
+      <section className="mt-6">
+        <h2 className="font-semibold">个人词库</h2>
+        <div className="mt-3 grid grid-cols-2 gap-3">
+          {([
+            ['starred', '星标学习', Star, 'text-amber-300', `待复习 ${counts?.due ?? 0} · 未学 ${counts?.fresh ?? 0}`],
+            ['unstarred', '未加星', History, 'text-sky-400', '查询记录']
+          ] as const).map(([key, label, Icon, color, summary]) => (
+            <button key={key} onClick={() => setCollection(key)} className="group flex min-w-0 items-center gap-3 rounded-lg border border-zinc-800 bg-zinc-900 px-4 py-3 text-left transition-colors hover:border-teal-500">
+              <Icon size={20} className={color + ' shrink-0'} />
+              <span className="min-w-0 flex-1"><span className="flex flex-wrap items-baseline gap-x-2 text-sm font-medium">
+                {label}<span className="text-xs text-zinc-500 tabular-nums">{counts?.[key] ?? 0} 条</span>
+              </span><span className="mt-1 block text-xs text-zinc-500">{summary}</span></span>
+              <ChevronRight size={16} className="shrink-0 text-zinc-500 transition-transform group-hover:translate-x-0.5" />
+            </button>
+          ))}
+        </div>
+      </section>
       {!!installed.length && <section className="mt-6">
-        <div className="flex items-baseline justify-between gap-4"><h2 className="font-semibold">我的词书</h2><span className="text-xs text-zinc-500">{installed.length} 本 · {fmtBytes(total)}</span></div>
+        <div className="flex items-baseline justify-between gap-4"><h2 className="font-semibold">已安装</h2><span className="text-xs text-zinc-500">{installed.length} 本 · {fmtBytes(total)}</span></div>
         {installed.map(row)}
       </section>}
       {!!available.length && <section className="mt-6">

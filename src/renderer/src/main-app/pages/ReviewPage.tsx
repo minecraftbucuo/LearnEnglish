@@ -423,7 +423,7 @@ function ReviewSession({
     const onKey = (e: KeyboardEvent): void => {
       if (e.defaultPrevented || e.isComposing || e.repeat || e.ctrlKey || e.altKey || e.metaKey) return
       if (e.target instanceof HTMLElement &&
-        (e.target.isContentEditable || e.target.closest('input, textarea, [role="combobox"], [role="dialog"]'))) return
+        (e.target.isContentEditable || e.target.closest('input, textarea, [role="combobox"], [role="dialog"], [role="search"], [role="listbox"]'))) return
       // 点击当前学习页返回会话后，空格仍用于翻卡；其他导航按钮保留键盘激活行为。
       if (e.key === ' ' && e.target instanceof HTMLElement &&
           e.target.closest('nav button:not([aria-current]), footer, summary')) return

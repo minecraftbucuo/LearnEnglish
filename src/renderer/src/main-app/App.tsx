@@ -6,6 +6,7 @@ import iconUrl from '../assets/icon.png'
 import type { ReviewWordStatus } from '@shared/types'
 import { LibraryPage } from './pages/LibraryPage'
 import { BooksPage } from './pages/BooksPage'
+import { QuickLookup } from './QuickLookup'
 import { ReviewPage } from './pages/ReviewPage'
 import { StatsPage } from './pages/StatsPage'
 import { SettingsPage } from './pages/SettingsPage'
@@ -16,7 +17,7 @@ export type Tab = 'library' | 'review' | 'books' | 'stats' | 'settings'
 const TABS: { key: Tab; icon: LucideIcon; label: string }[] = [
   { key: 'review', icon: BookOpenCheck, label: '今日学习' },
   { key: 'library', icon: Library, label: '生词本' },
-  { key: 'books', icon: BookMarked, label: '离线词书' },
+  { key: 'books', icon: BookMarked, label: '我的词书' },
   { key: 'stats', icon: ChartNoAxesColumn, label: '学习统计' },
   { key: 'settings', icon: Settings2, label: '设置' }
 ]
@@ -152,16 +153,19 @@ export default function App(): React.JSX.Element {
       />
 
       {/* 内容区 */}
-      <main data-direction={direction} className="min-w-0 flex-1 overflow-hidden bg-zinc-950">
-        {tab === 'library' && <LibraryPage key={refreshKey} initialStatus={libraryStatus} initialId={wordId} />}
-        {tab === 'books' && <BooksPage onStudy={() => navigate('review')} />}
-        {/* 学习页常驻挂载：切走再切回，进行中的会话不重置 */}
-        <div className={`h-full ${tab === 'review' ? '' : 'hidden'}`}>
-          <ReviewPage active={tab === 'review' && !aboutOpen} onOpenWords={openWords} />
-        </div>
-        {tab === 'stats' && <StatsPage key={refreshKey} />}
-        {tab === 'settings' && <SettingsPage key={refreshKey} />}
-      </main>
+      <div className="flex min-w-0 flex-1 flex-col">
+        <QuickLookup />
+        <main data-direction={direction} className="min-h-0 flex-1 overflow-hidden bg-zinc-950">
+          {tab === 'library' && <LibraryPage key={refreshKey} initialStatus={libraryStatus} initialId={wordId} />}
+          {tab === 'books' && <BooksPage onStudy={() => navigate('review')} />}
+          {/* 学习页常驻挂载：切走再切回，进行中的会话不重置 */}
+          <div className={`h-full ${tab === 'review' ? '' : 'hidden'}`}>
+            <ReviewPage active={tab === 'review' && !aboutOpen} onOpenWords={openWords} />
+          </div>
+          {tab === 'stats' && <StatsPage key={refreshKey} />}
+          {tab === 'settings' && <SettingsPage key={refreshKey} />}
+        </main>
+      </div>
 
       {/* 关于弹窗：点背景或 Esc 关闭 */}
       <Dialog.Root open={aboutOpen} onOpenChange={setAboutOpen}>

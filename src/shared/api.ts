@@ -1,5 +1,5 @@
 // preload 暴露给渲染进程的 window.api 类型定义
-import type { BookInfo, BookTransfer, BookWord, ImportPreview, LocalMatch } from './books'
+import type { BookInfo, BookTransfer, BookWord, CollectionCounts, ImportPreview, LocalMatch } from './books'
 import type {
   AiDonePayload,
   AppSettings,
@@ -139,7 +139,7 @@ export interface Api {
   // ---- 复习 ----
   reviewQueue(): Promise<ReviewQueue>
   practiceQueue(mode: ReviewMode, errorsOnly?: boolean): Promise<ReviewCard[]>
-  bookList(): Promise<{ books: BookInfo[]; transfer: BookTransfer | null }>
+  bookList(): Promise<{ books: BookInfo[]; collections: CollectionCounts; transfer: BookTransfer | null }>
   bookWords(id: string): Promise<BookWord[]>
   bookInstall(id: string): Promise<boolean>
   bookCancel(): Promise<void>
