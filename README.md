@@ -1,7 +1,7 @@
 <div align="center">
   <img src="docs/banner.svg" alt="LearnEnglish" width="100%" />
 
-  [![version](https://img.shields.io/badge/version-1.1.0-14b8a6?style=flat-square&labelColor=09090b)](https://github.com/minecraftbucuo/LearnEnglish/releases/latest)
+  [![version](https://img.shields.io/badge/version-1.1.1-14b8a6?style=flat-square&labelColor=09090b)](https://github.com/minecraftbucuo/LearnEnglish/releases/latest)
   [![Windows](https://img.shields.io/badge/Windows-10%20%7C%2011-38bdf8?style=flat-square&labelColor=09090b&logo=windows&logoColor=38bdf8)](#-下载安装)
   [![Linux](https://img.shields.io/badge/Linux-x64-fcc624?style=flat-square&labelColor=09090b&logo=linux&logoColor=black)](#-下载安装)
   [![Electron](https://img.shields.io/badge/Electron-37-8b5cf6?style=flat-square&labelColor=09090b&logo=electron&logoColor=a78bfa)](https://www.electronjs.org/)
@@ -189,7 +189,7 @@ look for,寻找,
 
 ## 🚀 下载安装
 
-**从 v1.0.0 升级**：点击左下角版本号或在 **设置 → 版本与更新** 中检查更新，确认下载后再重启安装。已有词库、笔记和复习进度会保留。[查看 v1.1.0 更新说明](https://github.com/minecraftbucuo/LearnEnglish/releases/tag/v1.1.0)。
+**从 v1.0.0 或 v1.1.0 升级**：点击左下角版本号或在 **设置 → 版本与更新** 中检查更新，确认下载后再重启安装。已有词库、笔记、复习进度和查词模式会保留。[查看 v1.1.1 更新说明](https://github.com/minecraftbucuo/LearnEnglish/releases/tag/v1.1.1)。
 
 **从 0.1.x 升级**：旧版还没有应用内更新，请先从托盘退出程序，再手动安装新版或替换 AppImage。无需卸载或清空数据目录。首次打开已有词库会先备份，原到期日和学习记录保留，旧卡在下一次正式作答时逐张切换到 FSRS。
 
