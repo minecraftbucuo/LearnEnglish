@@ -498,7 +498,7 @@ export default function App(): React.JSX.Element {
         }}
       >
         {session?.text && !manualMode && (
-          <div key={session.lookupId} className="rise-in flex items-start gap-2 pb-1">
+          <div key={'title:' + session.lookupId} className="rise-in flex items-start gap-2 pb-1">
             {editTitle ? (
               <input autoFocus value={titleVal} onChange={(e) => setTitleVal(e.target.value)}
                 onKeyDown={(e) => {
@@ -524,7 +524,7 @@ export default function App(): React.JSX.Element {
         {manualMode && !error && <Empty text="手动查询" />}
 
         {session?.text && !manualMode && (!!session.matches?.length || (!hasAnswer && !streaming)) &&
-          <LocalResults key={session.lookupId} text={session.text} matches={session.matches}
+          <LocalResults key={'local:' + session.lookupId} text={session.text} matches={session.matches}
             save={!hasAnswer && !streaming ? async (meaning) => {
               const saved = await window.api.starCurrent(session.lookupId, meaning)
               if (lookupIdRef.current !== session.lookupId) return
