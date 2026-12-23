@@ -3,6 +3,7 @@ export interface BookWord {
   meaning: string
   phonetic?: string
   credited?: boolean
+  article?: boolean
   forms?: string[]
   example?: { en: string; zh: string }
 }
@@ -17,10 +18,13 @@ export interface LocalMatch extends BookWord {
   source: string
 }
 
+export interface BookArticle { word: string; content: string }
+
 export interface BookInfo {
   id: string
   title: string
-  kind: 'starter' | 'download' | 'personal'
+  kind: 'legacy' | 'download' | 'personal'
+  compact?: boolean
   count: number
   installed: boolean
   damaged?: boolean

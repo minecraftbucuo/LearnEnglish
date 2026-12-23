@@ -57,6 +57,7 @@ const api: Api = {
   practiceQueue: (mode, errorsOnly) => ipcRenderer.invoke(CH.REVIEW_PRACTICE_QUEUE, mode, errorsOnly),
   bookList: () => ipcRenderer.invoke(CH.BOOK_LIST),
   bookWords: (id) => ipcRenderer.invoke(CH.BOOK_WORDS, id),
+  bookArticle: (word) => ipcRenderer.invoke(CH.BOOK_ARTICLE, word),
   bookInstall: (id) => ipcRenderer.invoke(CH.BOOK_INSTALL, id),
   bookCancel: () => ipcRenderer.invoke(CH.BOOK_CANCEL),
   onBookTransfer: (cb) => subscribe(CH.BOOK_TRANSFER, cb as never),

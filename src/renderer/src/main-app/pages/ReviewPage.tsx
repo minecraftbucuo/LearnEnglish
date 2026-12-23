@@ -13,6 +13,7 @@ import { fmtDateTime, isZhText, speak } from '../../utils'
 import { prepareSpeech, stopSpeech } from '../../speech'
 import { EmText } from '../../components/EmText'
 import { Md } from '../../components/Md'
+import { BookArticle } from '../../components/BookArticle'
 import { clozeParts } from '../cloze'
 
 type Phase = 'idle' | 'session' | 'done'
@@ -241,9 +242,9 @@ export function ReviewPage({
             <div className="mt-4 flex flex-wrap items-center justify-between gap-2 text-xs text-zinc-500">
               <button className="flex min-w-0 items-center gap-2 hover:text-teal-300" onClick={() => void window.api.openMain('books')}>
                 <BookMarked size={15} className="shrink-0 text-teal-300"/>
-                <span className="truncate">{queueInfo?.bookTitle || '选择离线词书'}</span><ChevronRight size={13} className="shrink-0"/>
+                <span className="truncate">{queueInfo?.bookTitle || '管理词书'}</span><ChevronRight size={13} className="shrink-0"/>
               </button>
-              {newRemaining > 0 && <span>个人重点 {newRemaining - (queueInfo?.bookNew ?? 0)} · 词书新词 {queueInfo?.bookNew ?? 0}</span>}
+              {newRemaining > 0 && <span>星标学习 {newRemaining - (queueInfo?.bookNew ?? 0)} · 词书新词 {queueInfo?.bookNew ?? 0}</span>}
               {!left && <span>{queueInfo?.nextDue ? '下次复习 · ' + fmtDateTime(queueInfo.nextDue) : '当前没有待学词条'}</span>}
               <label className="flex items-center gap-2">每日上限
                 <input aria-label="每日新卡上限" type="number" min={0} max={200} key={dailyNew} defaultValue={dailyNew}
@@ -687,6 +688,7 @@ function ReviewSession({
                     ))}
                   </div>
                 )}
+                {s.bookCredit && <BookArticle word={entry.text} />}
                 {s.keyPoints && s.keyPoints.length > 0 && (
                   <div>
                     {s.keyPoints.map((k, i) => (

@@ -241,7 +241,7 @@ function createSession(p: {
   const matches = books.lookup(p.text, settings.activeBook)
   const saved = existing?.structured
   const meaning = saved?.definitionZh || saved?.translation
-  if (meaning && !matches.some((w) => w.meaning === meaning) && !existing?.markdown) {
+  if (meaning && !matches.some((w) => w.meaning === meaning || (saved?.bookCredit && w.article)) && !existing?.markdown) {
     matches.unshift({ word: p.text, meaning, source: '生词本', phonetic: saved?.phonetic,
       credited: saved?.bookCredit, example: saved?.examples?.[0] })
   }

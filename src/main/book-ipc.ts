@@ -28,6 +28,7 @@ export function registerBooks(dataDir: string): void {
     }) }
   })
   ipcMain.handle(CH.BOOK_WORDS, (_e, id: string) => books.get(id)?.words ?? [])
+  ipcMain.handle(CH.BOOK_ARTICLE, (_e, word: string) => books.article(word))
   ipcMain.handle(CH.BOOK_INSTALL, async (_e, id: string) => {
     // 不复用默认会话的 Cookie 和磁盘网络缓存。
     const ok = await books.install(id, (url, init) => session.fromPartition('book-download', { cache: false }).fetch(String(url), init))

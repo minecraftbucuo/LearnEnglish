@@ -42,6 +42,7 @@ export const CH = {
   REVIEW_QUEUE: 'review:queue',
   BOOK_LIST: 'book:list',
   BOOK_WORDS: 'book:words',
+  BOOK_ARTICLE: 'book:article',
   BOOK_INSTALL: 'book:install',
   BOOK_CANCEL: 'book:cancel',
   BOOK_TRANSFER: 'book:transfer',

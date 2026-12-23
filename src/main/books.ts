@@ -1,11 +1,10 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, statfsSync, unlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import type { BookInfo, BookTransfer, BookWord, LocalMatch, WordBook } from '@shared/books'
-import { credit, extractWords, origin } from './book-data'
-import { starter } from './starter'
+import type { BookArticle, BookInfo, BookTransfer, BookWord, LocalMatch, WordBook } from '@shared/books'
+import { articleCard, credit, indexArticles, origin, readArticles, type ArticleIndex } from './book-data'
 
-const starterData = Buffer.from(JSON.stringify(starter))
+const starterHash = 'e1dc9e14597ffaf8a2911b68806079788fbd61ec66d5a2042eca90cdc511e807'
 const sha = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex')
 const commit = '8c9b050b653108145a94a559c816e0e499ef1627'
 const downloadUrl = `https://raw.githubusercontent.com/Ceelog/DictionaryByGPT4/${commit}/gptwords.json`
@@ -13,13 +12,12 @@ const downloadHash = '51bc73affec742690d9683f282f8944e7a191e94592ca9c7c2a317e5f9
 const compactHash = 'cbfb2174be022c1938e4c0a55e4f387a7d11056fed78b7b575ec593311ca4dfc'
 const remote: BookInfo = {
   id: 'ceelog', title: '英语常用词详解', kind: 'download', source: credit, url: origin + '/tree/' + commit,
-  count: 7199, download: 17077970, bytes: 1737539, version: '2026-02-27', installed: false,
+  count: 7954, download: 17077970, bytes: 17077970, version: '2026-02-27', installed: false,
   samples: ['abandon', 'apple', 'account', 'study']
 }
-const local: BookInfo = {
-  id: 'starter', title: '四级阅读练习', kind: 'starter', source: 'LearnEnglish 自编 · 含音标和双语例句',
-  count: starter.length, download: 0, bytes: starterData.length, version: '1', installed: false,
-  samples: starter.slice(0, 4).map((w) => w.word)
+const legacy: BookInfo = {
+  id: 'starter', title: '旧版练习样本', kind: 'legacy', source: '已下架',
+  count: 50, download: 0, bytes: 10460, version: '1', installed: false, samples: []
 }
 const validFile = /^(starter|ceelog|personal-[a-f0-9-]{36})\.json(\.tmp)?$/
 
@@ -37,18 +35,23 @@ export async function downloadWords(fetcher: typeof fetch, signal: AbortSignal, 
     const next = Math.floor(total * 99 / data.length)
     if (next !== percent) update(percent = next)
   }
-  if (total !== data.length || sha(data) !== downloadHash) throw new Error('词书校验失败，请重新下载')
-  return Buffer.from(JSON.stringify(extractWords(data)))
+  if (total !== data.length) throw new Error('词书校验失败，请重新下载')
+  return data
 }
 
-function decode(id: string, data: Buffer): { info: BookInfo; words: BookWord[] } {
-  if (id === local.id || id === remote.id) {
-    const info = id === local.id ? local : remote
-    if (data.length !== info.bytes || sha(data) !== (id === local.id ? sha(starterData) : compactHash)) {
-      throw new Error('词书内容校验失败')
+function decode(id: string, data: Buffer): { info: BookInfo; words: BookWord[]; articles?: ArticleIndex } {
+  if (id === legacy.id || id === remote.id) {
+    const digest = sha(data)
+    if (id === remote.id && digest === downloadHash) {
+      const { words, articles } = indexArticles(data)
+      if (words.length !== remote.count) throw new Error('词书索引不完整')
+      return { info: { ...remote, installed: true }, words, articles }
     }
+    // 兼容旧的精简文件和体验包，未确认下载前继续沿用原文件。
+    if (digest !== (id === legacy.id ? starterHash : compactHash)) throw new Error('词书内容校验失败')
     const words: BookWord[] = JSON.parse(data.toString())
-    if (info === remote) for (const word of words) word.credited = true
+    if (id === remote.id) for (const word of words) word.credited = true
+    const info = id === legacy.id ? legacy : { ...remote, compact: true, count: words.length, bytes: data.length }
     return { info: { ...info, installed: true }, words }
   }
   const { title, words, version } = JSON.parse(data.toString())
@@ -66,13 +69,14 @@ function decode(id: string, data: Buffer): { info: BookInfo; words: BookWord[] }
 }
 
 interface Indexed extends WordBook {
+  articles?: ArticleIndex
   index: Map<string, BookWord>
   forms: Map<string, BookWord[]>
 }
 
 export class Books {
   private dir: string
-  private catalog = new Map<string, BookInfo>([[local.id, local], [remote.id, remote]])
+  private catalog = new Map<string, BookInfo>([[remote.id, remote]])
   private installed = new Map<string, Indexed>()
   private controller?: AbortController
   transfer: BookTransfer | null = null
@@ -104,7 +108,9 @@ export class Books {
         if (bytes > 20 * 1024 * 1024) throw new Error('文件过大')
         this.index(decode(id, readFileSync(path)))
       } catch {
-        const base = this.catalog.get(id) ?? { ...local, id, kind: 'personal', title: '个人词表', count: 0, samples: [], source: file.name }
+        const base: BookInfo = this.catalog.get(id) ?? (id === legacy.id ? legacy : {
+          ...legacy, id, kind: 'personal', title: '个人词表', count: 0, source: file.name
+        })
         this.catalog.set(id, { ...base, damaged: true, bytes })
       }
     }
@@ -114,29 +120,44 @@ export class Books {
     if (!lstatSync(this.dir).isDirectory()) throw new Error('词书目录异常，请检查 packs')
   }
 
-  private index({ info, words }: ReturnType<typeof decode>): void {
+  private index({ info, words, articles }: ReturnType<typeof decode>): void {
     const index = new Map<string, BookWord>()
     const forms = new Map<string, BookWord[]>()
     for (const word of words) {
       index.set(word.word.toLowerCase(), word)
       for (const form of word.forms ?? []) forms.set(form, [...(forms.get(form) ?? []), word])
     }
-    this.installed.set(info.id, { id: info.id, title: info.title, words, index, forms })
+    this.installed.set(info.id, { id: info.id, title: info.title, words, articles, index, forms })
     this.catalog.set(info.id, info)
   }
 
   list(): BookInfo[] { return [...this.catalog.values()] }
   get(id: string): Indexed | undefined { return this.installed.get(id) }
 
+  article(word: string): BookArticle[] {
+    const index = this.installed.get(remote.id)?.articles
+    if (!index || !index.has(word.toLowerCase())) return []
+    this.checkDir()
+    const path = join(this.dir, remote.id + '.json')
+    const stat = lstatSync(path)
+    if (!stat.isFile() || stat.size !== remote.bytes) throw new Error('词书已变化，请重新安装')
+    return readArticles(path, index, word)
+  }
+
   lookup(text: string, active: string): LocalMatch[] {
     const key = text.trim().toLowerCase()
     const books = [...this.installed.values()].sort((a, b) => Number(b.id === active) - Number(a.id === active))
     const matches: LocalMatch[] = []
     for (const book of books) {
-      const exact = book.index.get(key)
+      let exact = book.index.get(key)
+      if (exact && exact.word !== text && book.articles?.get(key)?.some((ref) => ref.word === text)) {
+        try { exact = articleCard(this.article(text)[0]) } catch { /* 文件在外部变动时仍可使用简释 */ }
+      }
       const hits = book.forms.get(key) ?? []
       for (const w of exact ? [exact, ...hits] : hits) {
-        if (!matches.some((m) => m.word === w.word && m.meaning === w.meaning)) matches.push({ ...w, source: book.title })
+        const duplicate = matches.find((m) => m.word === w.word && m.meaning === w.meaning)
+        if (!duplicate) matches.push({ ...w, source: book.title })
+        else if (w.article) Object.assign(duplicate, w)
       }
     }
     const rank = (w: BookWord) => w.word === text ? 0 : w.word.toLowerCase() === key ? 1 : 2
@@ -176,10 +197,6 @@ export class Books {
   }
 
   async install(id: string, fetcher: typeof fetch = fetch): Promise<boolean> {
-    if (id === local.id) {
-      this.store(id, starterData)
-      return true
-    }
     if (id !== remote.id || this.controller) throw new Error('无效或重复的下载任务')
     this.reserve(remote.bytes)
     const controller = this.controller = new AbortController()
@@ -208,7 +225,7 @@ export class Books {
     this.checkDir()
     unlinkSync(join(this.dir, id + '.json'))
     this.installed.delete(id)
-    if (info.kind === 'personal') this.catalog.delete(id)
-    else this.catalog.set(id, id === local.id ? local : remote)
+    if (info.kind === 'download') this.catalog.set(id, remote)
+    else this.catalog.delete(id)
   }
 }

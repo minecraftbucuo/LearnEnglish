@@ -4,6 +4,7 @@ import type { AiDonePayload, LookupStartPayload } from '@shared/types'
 import type { LocalMatch } from '@shared/books'
 import type { AiChunkPayload, AiErrorPayload, NestedLookupResult } from '@shared/api'
 import { Md } from '../components/Md'
+import { BookArticle } from '../components/BookArticle'
 import { isZhText, speak } from '../utils'
 import { prepareSpeech, stopSpeech } from '../speech'
 
@@ -59,6 +60,16 @@ function applyFinalMarkdown(bubbles: Bubble[], markdown: string): Bubble[] {
   return markdown ? [...bubbles, { role: 'assistant', content: markdown }] : bubbles
 }
 
+function LocalSummary({ match }: { match: LocalMatch }): React.JSX.Element {
+  return <>
+    <p className="leading-6">{match.meaning}</p>
+    {match.example && <div className="text-zinc-400">
+      <p className="exam-text text-base">{match.example.en.replaceAll('**', '')}</p>
+      <p className="mt-0.5 text-xs">{match.example.zh}</p>
+    </div>}
+  </>
+}
+
 function LocalResults({ text, matches = [], ask, save }: {
   text: string; matches?: LocalMatch[]; ask?: () => void; save?: (meaning: string) => Promise<void>
 }): React.JSX.Element {
@@ -69,13 +80,9 @@ function LocalResults({ text, matches = [], ask, save }: {
       <div className="flex flex-wrap items-baseline gap-2">
         {match.word.toLowerCase() !== text.toLowerCase() && <span className="text-teal-300">可能的原形 · {match.word}</span>}
         {match.phonetic && <span className="text-zinc-300">{match.phonetic}</span>}
-        <span className="text-xs text-zinc-500">{match.source}{match.credited && ' · Ceelog · AI 节选'}</span>
+        <span className="text-xs text-zinc-500">{match.source}{match.credited && ' · Ceelog · AI 生成'}</span>
       </div>
-      <p className="leading-6">{match.meaning}</p>
-      {match.example && <div className="text-zinc-400">
-        <p className="exam-text text-base">{match.example.en.replaceAll('**', '')}</p>
-        <p className="mt-0.5 text-xs">{match.example.zh}</p>
-      </div>}
+      {match.article ? <BookArticle word={match.word}><LocalSummary match={match}/></BookArticle> : <LocalSummary match={match}/>}
     </div>)}
     {!matches.length && <p className="text-zinc-400">本地未收录此词条</p>}
     {!matches.length && save && <form className="flex gap-2" onSubmit={async (e) => {

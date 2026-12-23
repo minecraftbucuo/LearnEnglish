@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 import { Dialog } from '@base-ui/react/dialog'
-import { ArrowLeft, ArrowRight, BookOpen, BookPlus, Check, ChevronLeft, ChevronRight, CloudDownload,
+import { ArrowLeft, ArrowRight, BookOpen, Check, ChevronLeft, ChevronRight, CloudDownload,
   FileDown, FileUp, History, Link2, Pause, Play, Star, Trash2, Volume2, X } from 'lucide-react'
 import type { BookInfo, BookTransfer, BookWord, Collection, CollectionCounts, ImportPreview } from '@shared/books'
 import type { AppSettings } from '@shared/types'
 import { LibraryPage } from './LibraryPage'
+import { BookArticle } from '../../components/BookArticle'
 import { fmtBytes, speak } from '../../utils'
 
 const primary = 'inline-flex h-9 shrink-0 items-center justify-center gap-2 rounded-md bg-teal-700 px-3 text-[13px] font-medium text-white transition hover:bg-teal-600 disabled:opacity-50'
@@ -60,10 +61,13 @@ export function BooksPage({ onStudy }: { onStudy: () => void }): React.JSX.Eleme
   }
 
   async function install(b: BookInfo): Promise<void> {
-    if (b.download && !await window.api.confirm({
-      message: '从 GitHub 下载词书？', subject: b.title + ' · ' + fmtBytes(b.download),
-      detail: `Ceelog · CC BY-SA 4.0。AI 生成的释义可能有误。原文在内存中处理，安装需 ${fmtBytes(b.bytes)} 可用空间。本次仅下载文字，不加入学习计划。`,
-      okLabel: '下载词书'
+    const size = fmtBytes(b.download)
+    if (!await window.api.confirm({
+      message: b.compact ? '升级为完整词书？' : '从 GitHub 下载词书？', subject: b.title + ' · 下载 ' + size,
+      detail: `安装后占用 ${size}，含例句、词形、词源和助记等原文。` +
+        (b.compact ? `校验成功后替换 ${fmtBytes(b.bytes)} 精简版，保留学习进度。` : '不会自动加入学习计划。') +
+        'Ceelog · CC BY-SA 4.0，AI 生成内容可能有误。',
+      okLabel: b.compact ? '升级完整版' : '下载词书'
     })) return
     await run(b.id, () => window.api.bookInstall(b.id))
   }
@@ -72,7 +76,7 @@ export function BooksPage({ onStudy }: { onStudy: () => void }): React.JSX.Eleme
     const own = b.kind === 'personal'
     if (await window.api.confirm({ kind: 'delete', message: own ? '删除个人词表？' : '移除离线词书？',
       subject: b.title + ' · ' + fmtBytes(b.bytes), okLabel: own ? '删除词表' : '移除词书',
-      detail: (own ? '个人词表不在数据库备份内，删除后无法恢复。' : '需要时可以重新安装。') + '已学词条、笔记和复习进度保留。'
+      detail: (own ? '个人词表不在数据库备份内，删除后无法恢复。' : b.kind === 'legacy' ? '旧版样本已下架，无法重新安装。' : '需要时可重新下载完整版。') + '已学词条、笔记和复习进度保留。'
     })) await run(b.id, () => window.api.bookRemove(b.id))
   }
 
@@ -93,7 +97,7 @@ export function BooksPage({ onStudy }: { onStudy: () => void }): React.JSX.Eleme
     const active = b.id === settings?.activeBook && b.installed
     const p = b.progress
     const downloading = transfer?.id === b.id
-    const color = b.kind === 'starter' ? 'bg-teal-500/10 text-teal-300' : b.kind === 'download' ? 'bg-sky-500/10 text-sky-400' : 'bg-amber-500/10 text-amber-300'
+    const color = b.kind === 'download' ? 'bg-sky-500/10 text-sky-400' : 'bg-amber-500/10 text-amber-300'
     return <article key={b.id} className="rise-in border-b border-zinc-800 py-4">
       <div className="flex items-start gap-4">
         <div className={`flex h-16 w-12 shrink-0 items-center justify-center rounded-r-md border-l-4 border-current ${color}`}>
@@ -103,20 +107,21 @@ export function BooksPage({ onStudy }: { onStudy: () => void }): React.JSX.Eleme
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
             <h3 className="min-w-0 break-all font-semibold">{b.title}</h3>
             {active && <span className="flex items-center gap-1 text-xs text-teal-300"><Check size={14} />学习中</span>}
+            {b.kind === 'download' && !b.damaged && <span className="text-xs text-zinc-500">{b.compact ? '精简版' : '完整版'}</span>}
             {b.damaged && <span className="text-xs text-red-400">文件异常</span>}
           </div>
-          <p className="mt-1 text-[13px] text-zinc-400">{b.count.toLocaleString()} 词 · {b.installed || b.damaged ? '占用 ' : '安装后 '}{fmtBytes(b.bytes)} · {b.kind === 'starter' ? '内置 v' : ''}{b.version}</p>
+          <p className="mt-1 text-[13px] text-zinc-400">{b.count.toLocaleString()} 词 · {b.installed || b.damaged ? '占用 ' : '安装后 '}{fmtBytes(b.bytes)} · {b.version}</p>
           <div className="mt-1 flex flex-wrap items-center gap-1 text-xs leading-5 text-zinc-500">
             {b.url ? <button className="inline-flex items-center gap-1 text-left hover:text-teal-300" onClick={() => void window.api.openExternal(b.url!)}>{b.source}<Link2 size={13} /></button> : b.source}
           </div>
         </div>
         <div className="flex shrink-0 items-center gap-1">
           {b.kind === 'personal' && b.installed && <button className="tool" title="导出 CSV" onClick={() => void run(b.id, () => window.api.bookExport(b.id))}><FileDown /></button>}
-          {b.installed || b.damaged ? <button className="tool danger" disabled={!!busy} title={b.kind === 'personal' ? '删除个人词表' : '移除词书'} onClick={() => void remove(b)}><Trash2 /></button>
-            : downloading ? <button className={secondary} onClick={() => void window.api.bookCancel()}><X size={15}/>取消 {transfer.percent}%</button>
-            : <button className={b.download ? secondary : primary} disabled={!!busy || !!transfer} onClick={() => void install(b)}>
-              {b.download ? <><CloudDownload size={16}/>下载 {fmtBytes(b.download)}</> : <><BookPlus size={16}/>启用</>}
+          {downloading ? <button className={secondary} onClick={() => void window.api.bookCancel()}><X size={15}/>取消 {transfer.percent}%</button>
+            : b.kind === 'download' && (!b.installed || b.compact) && <button className={secondary} disabled={!!busy || !!transfer} onClick={() => void install(b)}>
+              <CloudDownload size={16}/>{b.compact ? '升级完整版' : b.damaged ? '重新下载' : '下载 ' + fmtBytes(b.download)}
             </button>}
+          {(b.installed || b.damaged) && <button className="tool danger" disabled={!!busy || downloading} title={b.kind === 'personal' ? '删除个人词表' : '移除词书'} onClick={() => void remove(b)}><Trash2 /></button>}
         </div>
       </div>
       {downloading && <progress className="study-progress mt-3" max={100} value={transfer.percent} />}
@@ -197,8 +202,10 @@ function WordList({ book, words, back }: { book: BookInfo; words: BookWord[]; ba
         <button className="tool" title="朗读" onClick={() => speak(w.word)}><Volume2/></button>
         <div className="min-w-0 flex-1 select-text text-sm leading-6 [overflow-wrap:anywhere]">
           <span className="exam-text mr-3 text-lg font-semibold">{w.word}</span><span className="text-zinc-500">{w.phonetic}</span>
-          <p className="text-zinc-300">{w.meaning}</p>
-          {w.example && <p className="text-xs text-zinc-500">{w.example.en} {w.example.zh}</p>}
+          {w.article ? <BookArticle word={w.word}>
+            <p className="text-zinc-300">{w.meaning}</p>
+            {w.example && <p className="text-xs text-zinc-500">{w.example.en} {w.example.zh}</p>}
+          </BookArticle> : <p className="text-zinc-300">{w.meaning}</p>}
         </div>
       </div>)}
       {!filtered.length && <p className="py-8 text-center text-sm text-zinc-500">没有匹配的词条</p>}

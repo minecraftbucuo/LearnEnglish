@@ -7,6 +7,7 @@ import { EmText } from '../../components/EmText'
 import { Choice } from '../../components/Choice'
 import { DateFilter, localDay, type DateFilterValue } from '../../components/DateFilter'
 import { Md } from '../../components/Md'
+import { BookArticle } from '../../components/BookArticle'
 
 type TypeFilter = EntryType | 'all'
 
@@ -522,6 +523,7 @@ function EntryDetail({
             <button className="tool" title="朗读例句" onClick={() => speak(ex.en)}><Volume2/></button>
           </div>)}
         </div> : null}
+        {s?.bookCredit && <BookArticle key={entry.text} word={entry.text} />}
         {entry.markdown && (
           <details open={!hasMeaning} className="border-y border-zinc-800 py-3">
             <summary className="text-sm font-medium text-zinc-300">完整讲解</summary>
