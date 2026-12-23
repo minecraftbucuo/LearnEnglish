@@ -119,7 +119,7 @@
   </text>
   <rect x="567" y="201" width="66" height="3" rx="1.5" fill="url(#accent)"/>
   <text x="600" y="233" text-anchor="middle" font-family="'Segoe UI','PingFang SC','Microsoft YaHei',sans-serif" font-size="15" fill="#8b8b94">
-    AI 讲解 · 生词本 · SM-2 间隔重复 · 数据仅存本机
+    离线词书 · AI 讲解 · 个人词库 · FSRS 间隔重复
   </text>
   <text x="600" y="259" text-anchor="middle" font-family="'Segoe UI','PingFang SC','Microsoft YaHei',sans-serif" font-size="12" fill="#5f5f68">
     Windows 10/11 · OpenAI 兼容多模型 · 快捷键自定义
