@@ -1,20 +1,22 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Dialog } from '@base-ui/react/dialog'
-import { BookOpenCheck, Library, ChartNoAxesColumn, Settings2, Info, Moon, Sun, type LucideIcon } from 'lucide-react'
+import { BookOpenCheck, BookMarked, Library, ChartNoAxesColumn, Settings2, Info, Moon, Sun, type LucideIcon } from 'lucide-react'
 import { chooseTheme, useTheme } from '../motion'
 import iconUrl from '../assets/icon.png'
 import type { ReviewWordStatus } from '@shared/types'
 import { LibraryPage } from './pages/LibraryPage'
+import { BooksPage } from './pages/BooksPage'
 import { ReviewPage } from './pages/ReviewPage'
 import { StatsPage } from './pages/StatsPage'
 import { SettingsPage } from './pages/SettingsPage'
 import { Updates, useUpdates } from './Updates'
 
-export type Tab = 'library' | 'review' | 'stats' | 'settings'
+export type Tab = 'library' | 'review' | 'books' | 'stats' | 'settings'
 
 const TABS: { key: Tab; icon: LucideIcon; label: string }[] = [
   { key: 'review', icon: BookOpenCheck, label: '今日学习' },
   { key: 'library', icon: Library, label: '生词本' },
+  { key: 'books', icon: BookMarked, label: '离线词书' },
   { key: 'stats', icon: ChartNoAxesColumn, label: '学习统计' },
   { key: 'settings', icon: Settings2, label: '设置' }
 ]
@@ -152,6 +154,7 @@ export default function App(): React.JSX.Element {
       {/* 内容区 */}
       <main data-direction={direction} className="min-w-0 flex-1 overflow-hidden bg-zinc-950">
         {tab === 'library' && <LibraryPage key={refreshKey} initialStatus={libraryStatus} initialId={wordId} />}
+        {tab === 'books' && <BooksPage onStudy={() => navigate('review')} />}
         {/* 学习页常驻挂载：切走再切回，进行中的会话不重置 */}
         <div className={`h-full ${tab === 'review' ? '' : 'hidden'}`}>
           <ReviewPage active={tab === 'review' && !aboutOpen} onOpenWords={openWords} />

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { DatabaseBackup, FolderOpen, RefreshCw, Trash2, Volume2 } from 'lucide-react'
+import { BookMarked, ChevronRight, DatabaseBackup, FolderOpen, RefreshCw, Trash2, Volume2 } from 'lucide-react'
 import { SPEECH_LIMITS } from '@shared/speech'
 import type { StorageInfo } from '@shared/types'
 import { Choice } from '../components/Choice'
@@ -110,6 +110,11 @@ export function StorageSettings({ limit, saveLimit }: {
             {residual ? '已停止写入，但缓存未能清空。请检查 edge-speech.db 后重试。' : '语音缓存不可用，可清空后重试。'}
           </p>}
         </div>
+        <button onClick={() => void window.api.openMain('books')} className="flex w-full flex-wrap items-center gap-2 text-sm hover:text-teal-300">
+          <BookMarked size={16} className="text-teal-300" />离线词书
+          <span className="text-xs text-zinc-500">packs · 临时文件 {fmtBytes(info.bookTempBytes)}</span>
+          <span className="ml-auto tabular-nums">{fmtBytes(info.bookBytes)}</span><ChevronRight size={14} />
+        </button>
         <dl className="space-y-2">
           {([
             ['词库与学习记录', '含数据库日志', info.dbBytes + info.dbWalBytes],

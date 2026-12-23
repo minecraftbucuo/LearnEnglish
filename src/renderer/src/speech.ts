@@ -9,7 +9,7 @@ let generation = 0
 export function initSpeech(): void {
   void window.api.settingsGet().then((s) => { prefs ??= s })
   window.api.onSettingsChanged((s) => {
-    if (prefs && (prefs.speechVoice !== s.speechVoice || prefs.speechSource !== s.speechSource || prefs.edgeVoice !== s.edgeVoice ||
+    if (prefs && (prefs.lookupMode !== s.lookupMode || prefs.speechVoice !== s.speechVoice || prefs.speechSource !== s.speechSource || prefs.edgeVoice !== s.edgeVoice ||
         prefs.speechService?.id !== s.speechService?.id || prefs.speechRate !== s.speechRate)) stopSpeech()
     prefs = s
   })

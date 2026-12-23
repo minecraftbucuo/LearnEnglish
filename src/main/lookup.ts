@@ -4,7 +4,9 @@ import { BrowserWindow, screen } from 'electron'
 import { CH } from '@shared/channels'
 import type { AiDonePayload, EntrySource, EntryType, StructuredData } from '@shared/types'
 import type { NestedLookupResult } from '@shared/api'
-import { getActiveProvider, getSettings } from './settings'
+import { getActiveProvider, getSettings, providerUnavailable } from './settings'
+import { books } from './book-ipc'
+import type { LocalMatch } from '@shared/books'
 import { captureSelectedText } from './capture'
 import { captureRegionByHwnd } from './screenshot'
 import { streamChat, type ChatMessage, type ChatContentPart } from './ai'
@@ -17,6 +19,7 @@ import {
   findTextDuplicate,
   getEntryById,
   incrementLookupCount,
+  saveBookMeaning,
   saveStructured,
   setStarred,
   updateEntryText,
@@ -32,6 +35,7 @@ import {
 } from './windows'
 
 interface LookupSession {
+  matches: LocalMatch[]
   id: string
   text: string
   kind: LookupKind
@@ -80,15 +84,9 @@ export async function triggerLookup(): Promise<void> {
         // 弹窗内查词：追加嵌套卡片，不顶掉当前内容
         const nl = createNestedLookup(selected)
         popupSend(CH.LOOKUP_START, {
-          lookupId: nl.lookupId,
-          text: nl.text,
+          ...nl,
           source: 'selection',
-          entryId: nl.entryId,
-          isStarred: nl.isStarred,
           hasStructured: !!nl.cachedMarkdown,
-          cachedMarkdown: nl.cachedMarkdown,
-          noProvider: nl.noProvider,
-          context: nl.context,
           nested: true
         })
       } else {
@@ -142,6 +140,13 @@ let overlayScaleFactor = 1
 /** Alt+X：打开框选覆盖层（不预抓屏，覆盖层直接盖在活屏幕上） */
 export async function triggerScreenshot(): Promise<void> {
   if (process.platform !== 'win32') return // Linux 暂不支持截图查询（GDI 抓屏不可移植）
+  if (getSettings().lookupMode === 'offline') {
+    const lookupId = randomUUID()
+    showPopupNearCursor(true)
+    popupSend(CH.LOOKUP_START, { lookupId, text: '', noProvider: true, capturing: true })
+    popupSend(CH.LOOKUP_FAILED, { lookupId, message: '仅离线模式下无法使用截图识别。' })
+    return
+  }
   try {
     const cursor = screen.getCursorScreenPoint()
     const display = screen.getDisplayNearestPoint(cursor)
@@ -222,9 +227,9 @@ export function cancelScreenshot(): void {
 function createSession(p: {
   text: string
   source: EntrySource
-}): { session: LookupSession; existing: ReturnType<typeof findEntryByText>; noProvider: boolean } {
+}) {
   const settings = getSettings()
-  const noProvider = !settings.providers.length || !settings.activeProviderId
+  const noProvider = settings.lookupMode === 'offline' || !settings.providers.length || !settings.activeProviderId
 
   const kind: LookupKind = isZhContent(p.text)
     ? (isZhShort(p.text) ? 'zh_word' : 'zh_sentence')
@@ -233,7 +238,15 @@ function createSession(p: {
       : 'sentence'
 
   const existing = p.text ? findEntryByText(p.text) : null
+  const matches = books.lookup(p.text, settings.activeBook)
+  const saved = existing?.structured
+  const meaning = saved?.definitionZh || saved?.translation
+  if (meaning && !matches.some((w) => w.meaning === meaning) && !existing?.markdown) {
+    matches.unshift({ word: p.text, meaning, source: '生词本', phonetic: saved?.phonetic,
+      credited: saved?.bookCredit, example: saved?.examples?.[0] })
+  }
   const session: LookupSession = {
+    matches,
     id: randomUUID(),
     text: p.text,
     kind,
@@ -254,14 +267,14 @@ function createSession(p: {
       sessions.delete(oldest)
     }
   }
-  return { session, existing, noProvider }
+  return { session, existing, noProvider, manualAI: settings.lookupMode !== 'online' }
 }
 
 function startLookup(p: {
   text: string
   source: EntrySource
 }): void {
-  const { session, existing, noProvider } = createSession(p)
+  const { session, existing, noProvider, manualAI } = createSession(p)
   showPopupNearCursor()
   popupSend(CH.LOOKUP_START, {
     lookupId: session.id,
@@ -270,6 +283,7 @@ function startLookup(p: {
     entryId: session.entryId,
     isStarred: session.isStarred,
     hasStructured: !!existing?.structured,
+    manualAI, matches: session.matches,
     cachedMarkdown: existing?.markdown ?? null,
     noProvider
   })
@@ -284,12 +298,13 @@ export function createNestedLookup(
   const t = text.trim()
   if (!t || t.length > 200) throw new Error('无效查询文本')
   const ctx = context?.trim()
-  const { session, existing, noProvider } = createSession({ text: t, source: 'selection' })
+  const { session, existing, noProvider, manualAI } = createSession({ text: t, source: 'selection' })
   if (ctx && ctx.length <= 2000) session.context = ctx
   return {
     lookupId: session.id,
     text: t,
     entryId: session.entryId,
+    manualAI, matches: session.matches,
     cachedMarkdown: existing?.markdown ?? null,
     isStarred: session.isStarred,
     noProvider,
@@ -303,7 +318,7 @@ export async function runAi(lookupId: string, force = false): Promise<void> {
   if (!session) return
   const provider = getActiveProvider()
   if (!provider) {
-    popupSend(CH.AI_ERROR, { lookupId, message: '尚未配置 AI 供应商，请打开设置页配置。' })
+    popupSend(CH.AI_ERROR, { lookupId, message: providerUnavailable() })
     return
   }
   const settings = getSettings()
@@ -408,7 +423,7 @@ function finishStream(
   }
 
   // 重新生成也是一次真实查询：+1（本流内新建的词条已由 upsertLookup 计过）
-  if (regenerate && preExisting && finalEntry) {
+  if ((regenerate || (isInitial && preExisting?.lookupCount === 0 && markdown)) && preExisting && finalEntry) {
     finalEntry = incrementLookupCount(finalEntry.id) ?? finalEntry
   }
 
@@ -455,6 +470,13 @@ export function starCurrent(
   }
   // toggle：已划重点则取消，否则划入
   const next = !session.isStarred
+  if (next && session.matches.length) {
+    const match = session.matches[0]
+    const original = match.word.toLowerCase() === text.toLowerCase()
+    saveBookMeaning(entry.id, original ? match : {
+      word: text, meaning: match.word + ' 的变形 · ' + match.meaning, credited: match.credited
+    })
+  }
   const updated = setStarred(entry.id, next)
   session.isStarred = next
   broadcast(CH.ENTRIES_CHANGED)
@@ -486,6 +508,7 @@ export function updateLookupText(
     return { ok: false, entryId: session.entryId, message: '已有同名词条，未修改任何记录。' }
   }
   session.text = t
+  session.matches = books.lookup(t, getSettings().activeBook)
   session.kind = isZhContent(t)
     ? isZhShort(t)
       ? 'zh_word'
@@ -531,7 +554,7 @@ export async function relookupEntry(
   if (!provider) {
     relookupSend(sender, CH.ENTRY_RELOOKUP_ERROR, {
       relookupId,
-      message: '尚未配置 AI 供应商，请打开设置页配置。'
+      message: providerUnavailable()
     })
     return
   }

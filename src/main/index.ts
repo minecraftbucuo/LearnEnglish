@@ -65,9 +65,9 @@ if (!gotLock) {
       void dialog.showMessageBox({ type: 'warning', message: '部分快捷键不可用', detail: failedKeys.join('、') + ' 已被占用或无效，可在设置中更换。' })
     }
 
-    // 首次使用（未配置 AI）时打开设置页引导
+    // 未配置 AI 时也可从今日学习开始离线使用。
     const s = getSettings()
-    if (!s.providers.length) showMainWindow('settings')
+    if (!s.providers.length) showMainWindow('review')
 
     app.on('activate', () => showMainWindow())
   })

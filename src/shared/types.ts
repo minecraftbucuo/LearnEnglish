@@ -1,6 +1,7 @@
 // 主进程与渲染进程共享的类型定义
 
 import type { EdgeVoice } from './speech'
+import type { LocalMatch, LookupMode } from './books'
 
 export type EntryType = 'word' | 'sentence'
 export type EntrySource = 'selection' | 'manual'
@@ -157,6 +158,8 @@ export type PromptKindKey = 'word' | 'sentence' | 'zhWord' | 'zhSentence'
 export type PromptCardSet = Partial<Record<PromptKindKey, PromptCard[]>>
 
 export interface AppSettings {
+  activeBook: string
+  lookupMode: LookupMode
   hardwareAcceleration: boolean
   autoCheckUpdates: boolean
   speechRate: number
@@ -204,6 +207,8 @@ export type SpeechPreview =
   | { ok: false; message: string }
 
 export interface LookupStartPayload {
+  matches?: LocalMatch[]
+  manualAI?: boolean
   lookupId: string
   text: string
   source: EntrySource

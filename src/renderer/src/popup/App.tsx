@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { ArrowUp, BookOpen, Library, RefreshCw, Settings2, Square, Star, Volume2, X } from 'lucide-react'
 import type { AiDonePayload, LookupStartPayload } from '@shared/types'
+import type { LocalMatch } from '@shared/books'
 import type { AiChunkPayload, AiErrorPayload, NestedLookupResult } from '@shared/api'
 import { Md } from '../components/Md'
 import { isZhText, speak } from '../utils'
@@ -13,6 +14,7 @@ interface Bubble {
 
 /** 弹窗内双击/选词触发的嵌套查询卡片（追加在正文后，不顶掉当前内容） */
 interface NestedCard {
+  matches?: LocalMatch[]
   lookupId: string
   text: string
   bubbles: Bubble[] // 讲解 + 追问对话（用户气泡右侧小条）
@@ -57,6 +59,29 @@ function applyFinalMarkdown(bubbles: Bubble[], markdown: string): Bubble[] {
   return markdown ? [...bubbles, { role: 'assistant', content: markdown }] : bubbles
 }
 
+function LocalResults({ text, matches = [], ask }: { text: string; matches?: LocalMatch[]; ask?: () => void }): React.JSX.Element {
+  return <div className="space-y-3 text-sm">
+    {matches.map((match, i) => <div key={i} className="space-y-1.5 border-l-2 border-teal-500/50 pl-3">
+      <div className="flex flex-wrap items-baseline gap-2">
+        {match.word.toLowerCase() !== text.toLowerCase() && <span className="text-teal-300">可能的原形 · {match.word}</span>}
+        {match.phonetic && <span className="text-zinc-300">{match.phonetic}</span>}
+        <span className="text-xs text-zinc-500">{match.source}{match.credited && ' · Ceelog · AI 节选'}</span>
+      </div>
+      <p className="leading-6">{match.meaning}</p>
+      {match.example && <div className="text-zinc-400">
+        <p className="exam-text text-base">{match.example.en.replaceAll('**', '')}</p>
+        <p className="mt-0.5 text-xs">{match.example.zh}</p>
+      </div>}
+    </div>)}
+    {!matches.length && <p className="text-zinc-400">本地未收录此词条</p>}
+    <div className="flex gap-4 text-xs text-teal-300">
+      {ask && <button onClick={ask}>请求 AI 讲解</button>}
+      {!matches.length && <button onClick={() => void window.api.openMain('books')}>管理离线词书</button>}
+      {!matches.length && !ask && <button onClick={() => void window.api.openMain('settings')}>模型设置</button>}
+    </div>
+  </div>
+}
+
 export default function App(): React.JSX.Element {
   const [session, setSession] = useState<LookupStartPayload | null>(null)
   const [items, setItems] = useState<Item[]>([])
@@ -80,6 +105,7 @@ export default function App(): React.JSX.Element {
         // 嵌套查询（Alt+Q 在弹窗内选词）：追加卡片，不重置当前内容
         if (p.nested) {
           pushNestedCard({
+            matches: p.matches, manualAI: p.manualAI,
             lookupId: p.lookupId,
             text: p.text,
             cachedMarkdown: p.cachedMarkdown ?? null,
@@ -111,13 +137,13 @@ export default function App(): React.JSX.Element {
         }
         setCapturing(false)
         setFromCache(false)
-        setItems(p.noProvider ? [] : [{ kind: 'bubble', role: 'user', content: p.text }])
-        if (p.noProvider) {
-          setStreaming(false)
-        } else if (p.cachedMarkdown) {
+        setItems([{ kind: 'bubble', role: 'user', content: p.text }])
+        if (p.cachedMarkdown) {
           setStreaming(false)
           setFromCache(true)
           setItems((xs) => [...xs, { kind: 'bubble', role: 'assistant', content: p.cachedMarkdown! }])
+        } else if (p.noProvider || p.manualAI) {
+          setStreaming(false)
         } else {
           setStreaming(true)
           void window.api.aiStart(p.lookupId)
@@ -248,6 +274,8 @@ export default function App(): React.JSX.Element {
 
   /** 弹窗内双击单词 → 嵌套查询卡片 */
   function pushNestedCard(n: {
+    matches?: LocalMatch[]
+    manualAI?: boolean
     lookupId: string
     text: string
     cachedMarkdown: string | null
@@ -256,6 +284,7 @@ export default function App(): React.JSX.Element {
     context: string | null
   }): void {
     const fromCache = !!n.cachedMarkdown
+    const streaming = !fromCache && !n.noProvider && !n.manualAI
     followEnd.current = true
     setItems((xs) => [
       ...xs,
@@ -265,7 +294,7 @@ export default function App(): React.JSX.Element {
           lookupId: n.lookupId,
           text: n.text,
           bubbles: fromCache ? [{ role: 'assistant', content: n.cachedMarkdown! }] : [],
-          streaming: !fromCache && !n.noProvider,
+          streaming, matches: n.matches,
           error: null,
           starred: n.isStarred,
           noProvider: n.noProvider,
@@ -274,7 +303,7 @@ export default function App(): React.JSX.Element {
         }
       }
     ])
-    if (!fromCache && !n.noProvider) void window.api.aiStart(n.lookupId)
+    if (streaming) void window.api.aiStart(n.lookupId)
   }
 
   /** 根查询文本是否是"句子"（镜像主进程 isSingleWord / isZhShort 的粗判） */
@@ -297,14 +326,7 @@ export default function App(): React.JSX.Element {
         : undefined
     try {
       const n: NestedLookupResult = await window.api.nestedLookup(sel, context)
-      pushNestedCard({
-        lookupId: n.lookupId,
-        text: n.text,
-        cachedMarkdown: n.cachedMarkdown,
-        isStarred: n.isStarred,
-        noProvider: n.noProvider,
-        context: n.context
-      })
+      pushNestedCard(n)
     } catch {
       // 无效文本，忽略
     }
@@ -313,15 +335,14 @@ export default function App(): React.JSX.Element {
   async function send(): Promise<void> {
     const q = input.trim()
     if (!q || streaming) return
-    if (manual && q.length > 500) {
+    if (newQuery && q.length > 500) {
       setError('单次查询最多 500 个字符')
       return
     }
     followEnd.current = true
     setError(null)
     // 手动查询模式：无会话/空文本时，输入即为发起查询
-    const lastBubble = [...items].reverse().find((x) => x.kind === 'bubble')
-    if (manual || !lookupIdRef.current || lastBubble?.role !== 'assistant') {
+    if (newQuery || !lookupIdRef.current) {
       setManual(false)
       await window.api.lookupText(q)
       return
@@ -372,6 +393,8 @@ export default function App(): React.JSX.Element {
   const manualMode = manual && !!session
   const lastItem = items[items.length - 1]
   const lastBubbleIdx = lastBubbleIndex(items)
+  const hasAnswer = items.some((it) => it.kind === 'bubble' && it.role === 'assistant')
+  const newQuery = manualMode || !session || session.noProvider || !hasAnswer
   const title = manualMode ? '手动查询' : session ? session.text : '查词'
 
   // 标题点击编辑：修正抓取缺漏的字母（AI 能猜对但记录的文本是错的）
@@ -404,7 +427,11 @@ export default function App(): React.JSX.Element {
     }
     // 就地更新：标题、首个用户气泡、重点状态（词条可能换成了已有的同文本词条）
     const fresh = r.entryId != null ? await window.api.entryGet(r.entryId) : null
-    setSession((p) => (p ? { ...p, text: t, entryId: r.entryId ?? p.entryId } : p))
+    if (session?.manualAI || session?.noProvider) {
+      await window.api.lookupText(t)
+      return
+    }
+    setSession((p) => (p ? { ...p, text: t, matches: [], entryId: r.entryId ?? p.entryId } : p))
     setItems((xs) =>
       xs.map((x) =>
         x.kind === 'bubble' && x.role === 'user' && x.content === old ? { ...x, content: t } : x
@@ -430,7 +457,7 @@ export default function App(): React.JSX.Element {
         <span className="text-xs font-medium text-zinc-400">{badge}</span>
         {fromCache && <span className="text-xs text-zinc-500">· 缓存</span>}
         <div className="app-no-drag ml-auto flex gap-1">
-          {session?.text && !manualMode && (
+          {session?.text && !manualMode && !session.noProvider && (hasAnswer || streaming) && (
             <IconBtn title={streaming ? '停止生成' : '重新生成讲解'}
               onClick={() => streaming ? void window.api.aiAbort(session.lookupId) : void regenerate()} busy={capturing}>
               {streaming ? <Square size={14}/> : <RefreshCw size={16}/>}
@@ -481,20 +508,9 @@ export default function App(): React.JSX.Element {
         {!session && <Empty text="暂无查询记录" />}
         {manualMode && !error && <Empty text="手动查询" />}
 
-        {session?.noProvider && (
-          <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-4 text-sm text-amber-200">
-            <div className="mb-2 font-medium">尚未配置 AI 供应商</div>
-            <div className="mb-3 text-xs leading-5 text-amber-200/70">
-              填入任意 OpenAI 兼容 API（智谱 / 豆包 / DeepSeek / Kimi / OpenAI 均可）即可开始查词。
-            </div>
-            <button
-              className="rounded-md bg-amber-500 px-3 py-1.5 text-xs font-medium text-zinc-950 transition hover:bg-amber-400"
-              onClick={() => void window.api.openMain('settings')}
-            >
-              前往设置
-            </button>
-          </div>
-        )}
+        {session?.text && !manualMode && (!!session.matches?.length || (!hasAnswer && !streaming)) &&
+          <LocalResults text={session.text} matches={session.matches}
+            ask={!session.noProvider && !streaming && !hasAnswer ? () => void regenerate() : undefined} />}
 
         {/* 时间线：对话气泡与嵌套查询卡片按发生顺序混排 */}
         {items.map((it, i) =>
@@ -558,7 +574,7 @@ export default function App(): React.JSX.Element {
                 <button
                   title="重新生成讲解（句中卡会结合原句上下文）"
                   onClick={() => void regenerateNested(it.card.lookupId)}
-                  disabled={it.card.streaming}
+                  disabled={it.card.streaming || it.card.noProvider}
                   className="rounded px-1 py-0.5 text-[11px] text-zinc-500 transition hover:bg-zinc-800 hover:text-zinc-300 disabled:cursor-not-allowed disabled:opacity-40"
                 >
                   <RefreshCw size={15}/>
@@ -579,9 +595,10 @@ export default function App(): React.JSX.Element {
                 </button>
               </div>
               <div className="px-3.5 py-2.5">
-                {it.card.noProvider ? (
-                  <div className="text-xs text-amber-300">尚未配置 AI 供应商</div>
-                ) : (
+                {(!!it.card.matches?.length || (!it.card.streaming && !it.card.bubbles.length)) &&
+                  <LocalResults text={it.card.text} matches={it.card.matches}
+                    ask={!it.card.noProvider && !it.card.streaming && !it.card.bubbles.length ? () => void regenerateNested(it.card.lookupId) : undefined} />}
+                {(
                   <>
                     <div className="space-y-2">
                       {it.card.bubbles.map((b, j) =>
@@ -615,7 +632,7 @@ export default function App(): React.JSX.Element {
                       </div>
                     )}
                     {/* 和这个词继续交流：追问记录在该词条的追问 AI 中 */}
-                    <div className="mt-2.5 flex items-center gap-1.5 border-t border-zinc-800/80 pt-2.5">
+                    {!it.card.noProvider && it.card.bubbles.length > 0 && <div className="mt-2.5 flex items-center gap-1.5 border-t border-zinc-800/80 pt-2.5">
                       <input
                         value={cardInputs[it.card.lookupId] ?? ''}
                         onChange={(e) =>
@@ -636,7 +653,7 @@ export default function App(): React.JSX.Element {
                       >
                         发送
                       </button>
-                    </div>
+                    </div>}
                   </>
                 )}
               </div>
@@ -673,19 +690,19 @@ export default function App(): React.JSX.Element {
               if (e.key === 'Enter' && !e.nativeEvent.isComposing) void send()
             }}
             placeholder={
-              manualMode
+              newQuery && !streaming
                 ? '查询单词或句子'
                 : streaming
                   ? '讲解中…'
                   : '继续追问…'
             }
-            disabled={streaming || (!manualMode && (!session || session.noProvider))}
+            disabled={streaming || capturing}
             className="min-w-0 flex-1 rounded-lg border border-zinc-700 bg-zinc-800/60 px-3 py-1.5 text-[13px] text-zinc-100 outline-none transition placeholder:text-zinc-500 focus:border-teal-500 focus:bg-zinc-800 disabled:opacity-50"
           />
           <button
             onClick={() => void send()}
-            disabled={streaming || !input.trim() || (!manualMode && (!session || session.noProvider))}
-            title={manualMode ? '查询' : '发送'}
+            disabled={streaming || capturing || !input.trim()}
+            title={newQuery ? '查询' : '发送'}
             className="flex h-9 w-9 items-center justify-center rounded-md bg-teal-700 text-white transition hover:bg-teal-600 disabled:opacity-40"
           >
             <ArrowUp size={19}/>

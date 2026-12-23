@@ -1,5 +1,5 @@
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
-import { ArrowLeft, ArrowRight, ArrowUpRight, CheckCircle2, ChevronLeft, ChevronRight, Flame, Headphones, Keyboard, Layers, Undo2, Volume2 } from 'lucide-react'
+import { ArrowLeft, ArrowRight, ArrowUpRight, BookMarked, CheckCircle2, ChevronLeft, ChevronRight, Flame, Headphones, Keyboard, Layers, Undo2, Volume2 } from 'lucide-react'
 import type {
   Entry,
   Rating,
@@ -63,7 +63,7 @@ export function ReviewPage({
     const request = ++version.current
     try {
       const [q, s, words] = await Promise.all([
-        window.api.reviewQueue(), window.api.reviewStats(), window.api.entriesList({ limit: 5 })
+        window.api.reviewQueue(), window.api.reviewStats(), window.api.entriesList({ limit: 5, queriedOnly: true })
       ])
       if (request !== version.current) return
       setRecent(words.slice(0, 5))
@@ -91,14 +91,14 @@ export function ReviewPage({
     }
   }, [active, phase, load])
 
-  async function start(kind: 'daily' | 'new' | ReviewMode): Promise<void> {
+  async function start(kind: 'daily' | 'new' | ReviewMode, errorsOnly = false): Promise<void> {
     if (busy.current) return
     busy.current = true
     try {
       const isPractice = kind !== 'new' && kind !== 'daily'
       let cards: ReviewCard[]
       if (isPractice) {
-        cards = await window.api.practiceQueue(kind)
+        cards = await window.api.practiceQueue(kind, errorsOnly)
       } else {
         const q = await window.api.reviewQueue()
         cards = kind === 'daily' ? [...q.due, ...q.newCards] : q.newCards
@@ -128,8 +128,9 @@ export function ReviewPage({
     if (!active || phase !== 'session' || !card || card.preview || busy.current) return
     busy.current = true
     try {
-      const entryId = card.entry.id
-      const saved = mastered
+      const bookEntry = card.bookId ? await window.api.bookAnswer(card.bookId, card.entry.text, rating, mastered) : null
+      const entryId = bookEntry?.id ?? card.entry.id
+      const saved = card.bookId ? bookEntry : mastered
         ? await window.api.entrySetMastered(entryId, true)
         : await window.api.reviewAnswer(entryId, rating, answerMode, practice || !!card.relearn)
       if (!saved) {
@@ -142,7 +143,8 @@ export function ReviewPage({
         ? Math.min(idx + 4, queue.length) : null
       if (inserted !== null) {
         const next = [...queue]
-        next.splice(inserted, 0, { ...card, isNew: false, relearn: true })
+        // 撤销后原卡仍按词书重新验证；只有额外巩固使用已落库的词条。
+        next.splice(inserted, 0, { ...card, bookId: undefined, entry: bookEntry ?? card.entry, isNew: false, relearn: true })
         setQueue(next)
       }
       setHistory((h) => [...h, { cardIndex: idx, entryId, rating, inserted, mastered }])
@@ -212,7 +214,7 @@ export function ReviewPage({
           <section className="mt-6 border-y border-zinc-800 py-6">
             <div className="grid grid-cols-3 divide-x divide-zinc-800">
               {([['due', '待复习', due, 'text-teal-300'], ['new', '可学新词', newRemaining, 'text-sky-400'], ['today', '今日新学', stats?.newToday ?? 0, 'text-zinc-100']] as const).map(([key, label, value, color]) => (
-                <button key={key} onClick={() => onOpenWords(key)} className="group text-left not-first:pl-7">
+                <button key={key} onClick={() => key === 'new' && queueInfo?.bookNew ? void window.api.openMain('books') : onOpenWords(key)} className="group text-left not-first:pl-7">
                   <span className="flex items-center gap-2 text-sm text-zinc-400">{label}<ChevronRight size={14} className="transition group-hover:translate-x-1" /></span>
                   <span className={`mt-1 block text-3xl font-semibold tabular-nums ${color}`}>{value}</span>
                 </button>
@@ -229,7 +231,14 @@ export function ReviewPage({
                 {left ? '开始今日学习' : '打开生词本'}<ArrowRight size={17}/>
               </button>
             </div>
-            {left === 0 && <div className="mt-3 text-sm text-zinc-500">{queueInfo?.nextDue ? '下次复习 · ' + fmtDateTime(queueInfo.nextDue) : '当前没有待学的重点词条'}</div>}
+            <div className="mt-4 flex flex-wrap items-center justify-between gap-2 text-xs text-zinc-500">
+              <button className="flex min-w-0 items-center gap-2 hover:text-teal-300" onClick={() => void window.api.openMain('books')}>
+                <BookMarked size={15} className="shrink-0 text-teal-300"/>
+                <span className="truncate">{queueInfo?.bookTitle || '选择离线词书'}</span><ChevronRight size={13} className="shrink-0"/>
+              </button>
+              {newRemaining > 0 && <span>个人重点 {newRemaining - (queueInfo?.bookNew ?? 0)} · 词书新词 {queueInfo?.bookNew ?? 0}</span>}
+              {!left && <span>{queueInfo?.nextDue ? '下次复习 · ' + fmtDateTime(queueInfo.nextDue) : '当前没有待学词条'}</span>}
+            </div>
           </section>
           <div className="mb-3 mt-6 flex items-center justify-between">
             <h2 className="font-semibold">专项练习</h2>
@@ -247,7 +256,20 @@ export function ReviewPage({
               </button>
             ))}
           </div>
-          <div className="mb-2 mt-7 flex items-center justify-between">
+          <div className="mt-5 flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-zinc-800 pb-5">
+            <h2 className="text-sm font-medium">错词本 <span className="ml-1 text-xs font-normal text-zinc-500">近 30 天</span></h2>
+            <div className="ml-auto flex flex-wrap gap-2">
+              {([['recall', '识记'], ['spelling', '拼写'], ['dictation', '听写']] as const).map(([kind, label]) => {
+                const count = queueInfo?.mistakes[kind] ?? 0
+                return <button key={kind} disabled={!count} onClick={() => void start(kind, true)}
+                  title={label + '错词重练 · 连续答对两次移出'}
+                  className="flex items-center gap-1.5 rounded-md px-2 py-1.5 text-[13px] text-teal-300 enabled:hover:bg-teal-500/10 disabled:text-zinc-500">
+                  {label} {count}<ChevronRight size={13} />
+                </button>
+              })}
+            </div>
+          </div>
+          <div className="mb-2 mt-6 flex items-center justify-between">
             <h2 className="font-semibold">最近查询</h2>
             <button onClick={() => onOpenWords()} className="flex items-center gap-1 text-xs text-zinc-500 hover:text-teal-300">查看全部 <ChevronRight size={14}/></button>
           </div>
@@ -340,6 +362,7 @@ function ReviewSession({
   const card = cards[index]
   const [flipped, setFlipped] = useState(!!card.preview)
   const [spellingInput, setSpellingInput] = useState('')
+  const retried = useRef(false)
   const [spellingStatus, setSpellingStatus] = useState<'typing' | 'correct' | 'wrong' | 'revealed'>(
     'typing'
   )
@@ -371,7 +394,7 @@ function ReviewSession({
   // 卡片切换会卸载当前会话视图；切页时暂停，避免旧定时器跳过下一张。
   useEffect(() => {
     if (!active || spellingStatus !== 'correct') return
-    const timer = window.setTimeout(() => void onAnswer(3, mode), 650)
+    const timer = window.setTimeout(() => void onAnswer(retried.current ? 2 : 3, mode), 650)
     return () => window.clearTimeout(timer)
   }, [active, spellingStatus, mode, onAnswer])
 
@@ -451,6 +474,7 @@ function ReviewSession({
     if (ok) {
       setSpellingStatus('correct')
     } else {
+      retried.current = true
       setSpellingStatus('wrong')
       // 保留内容并全选，方便直接改
       inputRef.current?.select()
@@ -529,7 +553,7 @@ function ReviewSession({
               ) : <>
               <div className="mt-3 select-text text-center text-xl font-medium text-zinc-100">
                 {s?.pos && <span className="exam-text mr-1.5 italic text-teal-300">{s.pos}</span>}
-                {answerText}
+                {clozeParts(entry.text, [answerText])?.join('____') ?? answerText}
               </div>
               <ClozeExample entry={entry} />
               </>}

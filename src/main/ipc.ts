@@ -28,7 +28,8 @@ import {
   undoAnswer,
   updateEntryText
 } from './db'
-import { getActiveProvider, getSettings, getSpeechSettings, setSettings } from './settings'
+import { getActiveProvider, getSettings, getSpeechSettings, providerUnavailable, setSettings } from './settings'
+import { books, registerBooks } from './book-ipc'
 import { listProviderModels, streamChat, testProvider, type ChatMessage } from './ai'
 import { getStorageInfo } from './storage'
 import { desktopVoices, stopSpeechWorker, synthesize } from './speech'
@@ -60,12 +61,16 @@ import {
 
 export function registerIpc(): void {
   const dataDir = app.getPath('userData')
+  registerBooks(dataDir)
   const storageChanged = () => broadcast(CH.STORAGE_CHANGED)
   const disk = new SpeechCache(dataDir, getSettings().speechCacheMB, storageChanged)
   ipcMain.handle(CH.SPEECH_VOICES, () => desktopVoices())
-  ipcMain.handle(CH.SPEECH_PREVIEW, (_e, draft) => previewSpeech(draft))
-  ipcMain.handle(CH.SPEECH_AUDIO, (_e, text: string, localOnly?: boolean) =>
-    synthesize(text, { ...getSpeechSettings(), disk, offline: !net.isOnline() }, localOnly))
+  ipcMain.handle(CH.SPEECH_PREVIEW, (_e, draft) => getSettings().lookupMode === 'offline'
+    ? { ok: false, message: providerUnavailable() } : previewSpeech(draft))
+  ipcMain.handle(CH.SPEECH_AUDIO, (_e, text: string, localOnly?: boolean) => {
+    const prefs = getSpeechSettings()
+    return synthesize(text, { ...prefs, disk, offline: prefs.offline || !net.isOnline() }, localOnly)
+  })
   ipcMain.handle(CH.SPEECH_CACHE_CLEAR, () => {
     if (!disk.clear()) throw new Error('无法删除 edge-speech.db，请检查文件是否被占用或数据目录是否可写。')
   })
@@ -135,7 +140,10 @@ export function registerIpc(): void {
       const entry = getEntryById(entryId)
       if (!entry) throw new Error('词条不存在')
       const provider = getActiveProvider()
-      if (!provider) throw new Error('尚未配置 AI 供应商，请打开设置页配置。')
+      if (!provider) {
+        e.sender.send(CH.ENTRY_CHAT_ERROR, { chatId, message: providerUnavailable() })
+        return
+      }
       // 讲解正文优先（用户看到的就是它），没有正文时退回结构化要点
       const context = entry.markdown
         ? entry.markdown.slice(0, 1200)
@@ -201,8 +209,11 @@ export function registerIpc(): void {
   ipcMain.handle(CH.ENTRY_RELOOKUP_ABORT, (_e, relookupId: string) => abortRelookup(relookupId))
 
   // ---- 复习 ----
-  ipcMain.handle(CH.REVIEW_QUEUE, () => getReviewQueue(getSettings().dailyNew))
-  ipcMain.handle(CH.REVIEW_PRACTICE_QUEUE, (_e, mode: ReviewMode) => getPracticeQueue(mode))
+  ipcMain.handle(CH.REVIEW_QUEUE, () => {
+    const { dailyNew, activeBook } = getSettings()
+    return getReviewQueue(dailyNew, books.get(activeBook))
+  })
+  ipcMain.handle(CH.REVIEW_PRACTICE_QUEUE, (_e, mode: ReviewMode, errorsOnly?: boolean) => getPracticeQueue(mode, errorsOnly))
   ipcMain.handle(
     CH.REVIEW_ANSWER,
     (_e, entryId: number, rating: Rating, mode: ReviewMode, practice: boolean) => {
@@ -222,6 +233,8 @@ export function registerIpc(): void {
   // ---- 设置 ----
   ipcMain.handle(CH.SETTINGS_GET, () => getSettings())
   ipcMain.handle(CH.SETTINGS_SET, (_e, patch: Partial<AppSettings>) => {
+    if (patch.activeBook && !books.get(patch.activeBook)) throw new Error('请先安装这本词书')
+    if (patch.lookupMode && !['online', 'local', 'offline'].includes(patch.lookupMode)) throw new Error('查词模式无效')
     if (patch.hotkeys) {
       const failed = registerShortcuts({ ...getSettings().hotkeys, ...patch.hotkeys })
       if (failed.length) {
@@ -231,15 +244,16 @@ export function registerIpc(): void {
     }
     const next = setSettings(patch)
     if (patch.speechCacheMB !== undefined) disk.resize(next.speechCacheMB)
-    if (patch.speechSource !== undefined || patch.edgeVoice !== undefined) closeEdgeSpeech()
+    if (patch.speechSource !== undefined || patch.edgeVoice !== undefined || patch.lookupMode === 'offline') closeEdgeSpeech()
     if (patch.hotkeys) rebuildTrayMenu()
     broadcast(CH.SETTINGS_CHANGED, next)
     return next
   })
   ipcMain.handle(CH.PROVIDER_TEST, (_e, provider: ProviderConfig, useVision: boolean) =>
-    testProvider(provider, useVision)
+    getSettings().lookupMode === 'offline' ? { ok: false, message: providerUnavailable() } : testProvider(provider, useVision)
   )
-  ipcMain.handle(CH.PROVIDER_MODELS, (_e, connection: ProviderConnection) => listProviderModels(connection))
+  ipcMain.handle(CH.PROVIDER_MODELS, (_e, connection: ProviderConnection) => getSettings().lookupMode === 'offline'
+    ? { ok: false, message: providerUnavailable() } : listProviderModels(connection))
   ipcMain.handle(CH.STORAGE_INFO, () => getStorageInfo(dataDir, disk))
   ipcMain.handle(CH.STORAGE_BACKUP, async () => {
     const file = await backupDb()

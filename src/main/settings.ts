@@ -13,6 +13,8 @@ type StoredSettings = Omit<AppSettings, 'speechService'> & {
 }
 
 const DEFAULTS: StoredSettings = {
+  activeBook: '',
+  lookupMode: 'online',
   hardwareAcceleration: true,
   autoCheckUpdates: true,
   speechRate: 1.1,
@@ -46,7 +48,8 @@ export function getSpeechSettings() {
   const active = source(s.useOnlineSpeech ? 'custom' : s.speechSource, service)
   return {
     speechVoice: s.speechProviderId ? '' : s.speechVoice,
-    service: active === 'custom' ? service : null,
+    service: active === 'custom' && s.lookupMode !== 'offline' ? service : null,
+    offline: s.lookupMode === 'offline',
     edgeVoice: active === 'edge' ? edgeVoice(s.edgeVoice) : undefined
   }
 }
@@ -123,5 +126,10 @@ export function applyAutostart(s: AppSettings = getSettings()): void {
 
 export function getActiveProvider(): AppSettings['providers'][number] | null {
   const s = getSettings()
+  if (s.lookupMode === 'offline') return null
   return s.providers.find((p) => p.id === s.activeProviderId) ?? s.providers[0] ?? null
+}
+
+export function providerUnavailable(): string {
+  return getSettings().lookupMode === 'offline' ? '当前为仅离线模式。' : '尚未配置 AI 供应商，请打开设置页配置。'
 }

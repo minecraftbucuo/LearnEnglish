@@ -1,4 +1,5 @@
 // preload 暴露给渲染进程的 window.api 类型定义
+import type { BookInfo, BookTransfer, BookWord, ImportPreview, LocalMatch } from './books'
 import type {
   AiDonePayload,
   AppSettings,
@@ -61,6 +62,8 @@ export interface SelectionRect {
 
 /** 弹窗内双击查词：创建嵌套会话的结果 */
 export interface NestedLookupResult {
+  matches?: LocalMatch[]
+  manualAI?: boolean
   lookupId: string
   text: string
   entryId: number | null
@@ -135,7 +138,17 @@ export interface Api {
 
   // ---- 复习 ----
   reviewQueue(): Promise<ReviewQueue>
-  practiceQueue(mode: ReviewMode): Promise<ReviewCard[]>
+  practiceQueue(mode: ReviewMode, errorsOnly?: boolean): Promise<ReviewCard[]>
+  bookList(): Promise<{ books: BookInfo[]; transfer: BookTransfer | null }>
+  bookWords(id: string): Promise<BookWord[]>
+  bookInstall(id: string): Promise<boolean>
+  bookCancel(): Promise<void>
+  onBookTransfer(cb: (active: BookTransfer | null) => void): Unsubscribe
+  bookRemove(id: string): Promise<void>
+  bookPreview(text: string): Promise<ImportPreview>
+  bookCreate(title: string, text: string): Promise<string>
+  bookExport(id: string): Promise<void>
+  bookAnswer(id: string, word: string, rating: Rating, mastered: boolean): Promise<Entry | null>
   reviewAnswer(entryId: number, rating: Rating, mode: ReviewMode, practice: boolean): Promise<ReviewState | null>
   /** 撤销该词条最近一次复习作答（复习会话回到上一张重评），无可撤销记录时返回 false */
   reviewUndo(entryId: number): Promise<boolean>
