@@ -1,5 +1,5 @@
 import path from 'node:path'
-import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, unlinkSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, readdirSync, renameSync, rmSync, unlinkSync } from 'node:fs'
 import Database from 'better-sqlite3'
 import type {
   EntriesFilter,
@@ -27,7 +27,7 @@ interface EntryRow {
   type: EntryType
   text: string
   context: string | null
-  source: EntrySource
+  source: EntrySource | 'image'
   structured: string | null
   markdown: string | null
   note: string
@@ -177,26 +177,22 @@ export async function initDb(filename: string): Promise<Database.Database> {
     db.exec('ALTER TABLE entries ADD COLUMN book_learner INTEGER NOT NULL DEFAULT 0')
   }
   db.exec('CREATE INDEX IF NOT EXISTS idx_entries_word ON entries(text COLLATE NOCASE)')
-  // 老库迁移：截图词条并入普通词条体系（截图=先转文字的普通查询，不再单独存图）
-  const imgRows = db
-    .prepare("SELECT id, image_path FROM entries WHERE source = 'image'")
-    .all() as { id: number; image_path: string | null }[]
-  if (imgRows.length) {
-    const files = imgRows.map((r) => r.image_path).filter((f): f is string => !!f)
-    db.prepare("UPDATE entries SET source = 'selection', image_path = NULL WHERE source = 'image'").run()
-    for (const f of files) {
+  // 老截图允许重名。冲突行留在唯一索引之外，保留原文、id 及各自的学习记录。
+  const files = db.prepare("SELECT image_path FROM entries WHERE source = 'image' AND image_path IS NOT NULL")
+    .pluck().all() as string[]
+  db.transaction(() => {
+    if (files.length) db.exec("UPDATE entries SET image_path = NULL WHERE source = 'image' AND image_path IS NOT NULL")
+    db.exec("UPDATE OR IGNORE entries SET source = 'selection' WHERE source = 'image'")
+  })()
+  if (!db.memory && files.length) {
+    const dir = path.resolve(path.dirname(filename), 'images')
+    for (const file of files) {
+      // 仅清理当前词库对应的旧版时间戳截图，恢复其他机器的备份时不能按旧路径删除。
       try {
-        unlinkSync(f)
-      } catch {
-        // 文件可能已不存在
-      }
+        if (path.dirname(file) === dir && /^\d+\.png$/.test(path.basename(file)) &&
+            lstatSync(dir).isDirectory() && lstatSync(file).isFile()) unlinkSync(file)
+      } catch { /* 旧文件不可用不影响迁移 */ }
     }
-    try {
-      rmSync(path.join(path.dirname(filename), 'images'), { recursive: true, force: true })
-    } catch {
-      // 目录可能不存在
-    }
-    console.log(`[db] 已把 ${imgRows.length} 条截图词条转为普通词条，清理 ${files.length} 个截图文件`)
   }
   const shotRows = db
     .prepare("SELECT COUNT(*) c FROM entries WHERE source = 'screenshot'")
@@ -241,7 +237,7 @@ function rowToEntry(r: EntryRow, joinedReview?: ReviewState | null): Entry {
     type: r.type,
     text: r.text,
     context: r.context,
-    source: r.source,
+    source: r.source === 'image' ? 'selection' : r.source,
     structured,
     markdown: r.markdown ?? null,
     note: r.note,
@@ -258,7 +254,7 @@ function rowToEntry(r: EntryRow, joinedReview?: ReviewState | null): Entry {
 
 // ---------- 查询历史 / 词条 ----------
 
-/** 记录一次查询：已存在则 lookup_count+1，否则新建。图片查询每次都新建。 */
+/** 记录一次查询：已存在则 lookup_count+1，否则新建。 */
 export function upsertLookup(p: {
   text: string
   type: EntryType
@@ -266,9 +262,7 @@ export function upsertLookup(p: {
   context?: string | null
 }): Entry {
   const t = nowIso()
-  const existing = db
-    .prepare("SELECT * FROM entries WHERE text = ? AND source != 'image'")
-    .get(p.text) as EntryRow | undefined
+  const existing = findEntryByText(p.text)
   if (existing) {
     db.prepare(
       `UPDATE entries SET lookup_count = lookup_count + 1, context = COALESCE(?, context),
@@ -292,7 +286,7 @@ export function getEntryById(id: number): Entry | null {
 
 export function findEntryByText(text: string): Entry | null {
   const r = db
-    .prepare("SELECT * FROM entries WHERE text = ? AND source != 'image'")
+    .prepare("SELECT * FROM entries WHERE text = ? ORDER BY source = 'image', id LIMIT 1")
     .get(text) as EntryRow | undefined
   return r ? rowToEntry(r) : null
 }
@@ -317,7 +311,7 @@ export function findTextDuplicate(text: string, excludeId: number): Entry | null
   const t = text.trim()
   if (!t) return null
   const r = db
-    .prepare("SELECT * FROM entries WHERE text = ? AND source != 'image' AND id != ?")
+    .prepare('SELECT * FROM entries WHERE text = ? AND id != ?')
     .get(t, excludeId) as EntryRow | undefined
   return r ? rowToEntry(r) : null
 }
@@ -337,7 +331,7 @@ export function updateEntryText(id: number, text: string): Entry | null {
     : isSingleWord(t)
       ? 'word'
       : 'sentence'
-  db.prepare('UPDATE entries SET text = ?, type = ? WHERE id = ?').run(t, type, id)
+  db.prepare('UPDATE entries SET text = ?, type = ?, source = ? WHERE id = ?').run(t, type, cur.source, id)
   return getEntryById(id)
 }
 
