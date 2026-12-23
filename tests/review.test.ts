@@ -8,6 +8,27 @@ function add(text: string) {
   return setStarred(entry.id, true)!.id
 }
 
+test('热力图按本地日期连续返回 365 天，含闰日、零答题日和专项练习', async (t) => {
+  const db = await initDb(':memory:')
+  t.after(() => db.close())
+  t.mock.timers.enable({ apis: ['Date'], now: new Date(2024, 2, 1, 12) })
+  const id = add('calendar')
+  const log = db.prepare('INSERT INTO review_logs(entry_id, rating, reviewed_at, practice) VALUES (?, 3, ?, ?)')
+  for (const offset of [-365, -364, -1, 0]) {
+    log.run(id, new Date(2024, 2, 1 + offset, 0, 5).toISOString(), 0)
+  }
+  log.run(id, new Date(2024, 1, 29, 23, 59).toISOString(), 1)
+  const { heatmap, daily } = getReviewStats()
+  assert.equal(heatmap.length, 365)
+  assert.equal(new Set(heatmap.map((d) => d.date)).size, 365)
+  assert.deepEqual(heatmap[0], { date: '2023-03-03', count: 1 })
+  assert.deepEqual(heatmap.slice(-3), [
+    { date: '2024-02-28', count: 0 }, { date: '2024-02-29', count: 2 }, { date: '2024-03-01', count: 1 }
+  ])
+  assert.equal(heatmap.reduce((sum, d) => sum + d.count, 0), 4)
+  assert.deepEqual(heatmap.slice(-30), daily.map(({ date, total }) => ({ date, count: total })))
+})
+
 test('专项练习先筛选再截取一轮，听写不依赖中文释义', async (t) => {
   const db = await initDb(':memory:')
   t.after(() => db.close())

@@ -13,6 +13,11 @@ html {
   --color-zinc-400: #b4bdc2;
   --color-teal-300: #65dfc3;
   --accent: #65dfc3;
+  --heat-empty: #2d3438;
+  --heat-low: #185342;
+  --heat-mid: #168264;
+  --heat-high: #27b384;
+  --heat-peak: #69e5ac;
   --subtle: #242a2d;
   --surface-raised: #22282b;
   --shadow: 0 14px 40px -8px #0008, 0 3px 10px #0003;
@@ -44,6 +49,11 @@ html.light {
   --color-red-400: #c93343;
   --color-violet-300: #6f4cbd;
   --accent: #087564;
+  --heat-empty: #e9eef1;
+  --heat-low: #a2e2c9;
+  --heat-mid: #53c29e;
+  --heat-high: #159471;
+  --heat-peak: #06604f;
   --subtle: #f2f5f6;
   --surface-raised: white;
   --shadow: 0 14px 40px -8px #1b384130, 0 3px 10px #1b384110;
