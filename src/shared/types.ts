@@ -1,7 +1,7 @@
 // 主进程与渲染进程共享的类型定义
 
 import type { EdgeVoice } from './speech'
-import type { Collection, LocalMatch, LookupMode } from './books'
+import type { Collection, LookupContent, LookupMode } from './books'
 
 export type EntryType = 'word' | 'sentence'
 export type EntrySource = 'selection' | 'manual'
@@ -209,18 +209,14 @@ export type SpeechPreview =
   | { ok: true; service: SpeechService; audio: Uint8Array }
   | { ok: false; message: string }
 
-export interface LookupStartPayload {
-  matches?: LocalMatch[]
-  manualAI?: boolean
+export interface LookupStartPayload extends LookupContent {
   lookupId: string
   text: string
   source: EntrySource
   entryId: number | null
   isStarred: boolean
   hasStructured: boolean
-  noProvider: boolean // 未配置 AI 供应商
   capturing?: boolean // true = 正在抓取/识别文本（弹窗先显示占位状态）
-  cachedMarkdown?: string | null // 命中缓存的历史讲解（有值则弹窗直接显示，不调 API）
   nested?: boolean // true = 弹窗内嵌套查询（追加卡片，不重置弹窗）
   context?: string | null // 嵌套查询的句子上下文（句中释义模式）
 }

@@ -2,11 +2,11 @@
 import { randomUUID } from 'node:crypto'
 import { BrowserWindow, screen } from 'electron'
 import { CH } from '@shared/channels'
-import type { AiDonePayload, Entry, EntrySource, EntryType, StructuredData } from '@shared/types'
+import type { AiDonePayload, Entry, EntrySource, EntryType, LookupStartPayload, StructuredData } from '@shared/types'
 import type { NestedLookupResult } from '@shared/api'
 import { getActiveProvider, getSettings, providerUnavailable } from './settings'
 import { books } from './book-ipc'
-import type { LocalMatch } from '@shared/books'
+import { lookupOptions, shouldAutoExplain, type LocalMatch } from '@shared/books'
 import { captureSelectedText } from './capture'
 import { captureRegionByHwnd } from './screenshot'
 import { streamChat, type ChatMessage, type ChatContentPart } from './ai'
@@ -90,6 +90,15 @@ function contextGuide(word: string, context: string): string {
 
 // ---------- 触发入口 ----------
 
+function startCapture(lookupId: string, focused: boolean): void {
+  rootId = lookupId
+  showPopupNearCursor(focused)
+  popupSend(CH.LOOKUP_START, {
+    ...lookupOptions(getSettings()), lookupId, text: '', source: 'selection', entryId: null,
+    isStarred: false, hasStructured: false, matches: [], cachedMarkdown: null, capturing: true
+  } satisfies LookupStartPayload)
+}
+
 /** Alt+Q：先抓取选中文本，再弹窗聚焦并查词（避免首次 showInactive 抢焦点导致抓词失败） */
 export async function triggerLookup(): Promise<void> {
   // 应用内快捷查词：焦点在自家窗口时直接读渲染层选区，不走剪贴板（模拟的 Ctrl+C 也打不进自己）
@@ -128,23 +137,10 @@ export async function triggerLookup(): Promise<void> {
     return
   }
 
-  const settings = getSettings()
-  const noProvider = !settings.providers.length || !settings.activeProviderId
   const preId = randomUUID()
 
   const openManualInput = (): void => {
-    rootId = preId
-    showPopupNearCursor(true)
-    popupSend(CH.LOOKUP_START, {
-      lookupId: preId,
-      text: '',
-      source: 'selection',
-      entryId: null,
-      isStarred: false,
-      hasStructured: false,
-      noProvider,
-      capturing: true
-    })
+    startCapture(preId, true)
     popupSend(CH.LOOKUP_FAILED, { lookupId: preId })
   }
 
@@ -173,9 +169,7 @@ export async function triggerScreenshot(): Promise<void> {
   if (process.platform !== 'win32') return // Linux 暂不支持截图查询（GDI 抓屏不可移植）
   if (getSettings().lookupMode === 'offline') {
     const lookupId = randomUUID()
-    rootId = lookupId
-    showPopupNearCursor(true)
-    popupSend(CH.LOOKUP_START, { lookupId, text: '', noProvider: true, capturing: true })
+    startCapture(lookupId, true)
     popupSend(CH.LOOKUP_FAILED, { lookupId, message: '仅离线模式下无法使用截图识别。' })
     return
   }
@@ -201,13 +195,7 @@ export async function confirmScreenshot(rect: {
   hideOverlay()
   await sleep(90) // 等覆盖层从屏幕上消失，避免把自己截进去
   const preId = randomUUID()
-  rootId = preId
-  const settings = getSettings()
-  showPopupNearCursor(false)
-  popupSend(CH.LOOKUP_START, {
-    lookupId: preId, text: '', source: 'selection', entryId: null, isStarred: false,
-    hasStructured: false, noProvider: !settings.providers.length, capturing: true
-  })
+  startCapture(preId, false)
   try {
     const overlay = getOverlayWindow()
     if (!overlay) throw new Error('覆盖层窗口不存在')
@@ -263,7 +251,6 @@ function createSession(p: {
   source: EntrySource
 }) {
   const settings = getSettings()
-  const noProvider = settings.lookupMode === 'offline' || !settings.providers.length || !settings.activeProviderId
 
   const kind: LookupKind = isZhContent(p.text)
     ? (isZhShort(p.text) ? 'zh_word' : 'zh_sentence')
@@ -279,6 +266,7 @@ function createSession(p: {
     matches.unshift({ word: p.text, meaning, source: '生词本', phonetic: saved?.phonetic,
       credited: saved?.bookCredit, example: saved?.examples?.[0] })
   }
+  const content = { ...lookupOptions(settings), matches, cachedMarkdown: existing?.markdown ?? null }
   const session: LookupSession = {
     matches,
     id: randomUUID(),
@@ -289,8 +277,8 @@ function createSession(p: {
     isStarred: existing?.isStarred ?? false,
     messages: [],
     controller: null,
-    awaitingStart: false,
-    cachedMarkdown: existing?.markdown ?? null
+    awaitingStart: shouldAutoExplain(content),
+    cachedMarkdown: content.cachedMarkdown
   }
   sessions.set(session.id, session)
   // 会话数量上限，防泄漏
@@ -301,7 +289,8 @@ function createSession(p: {
       sessions.delete(oldest)
     }
   }
-  return { session, existing, noProvider, manualAI: settings.lookupMode !== 'online' }
+  const result = { ...content, lookupId: session.id, text: p.text, entryId: session.entryId, isStarred: session.isStarred }
+  return { session, result, hasStructured: !!existing?.structured }
 }
 
 function startLookup(p: {
@@ -310,27 +299,17 @@ function startLookup(p: {
 }): void {
   const current = rootId && sessions.get(rootId)
   // 覆盖从发出 LOOKUP_START 到渲染层调用 AI_START 的空档。
-  if (current && current.text === p.text && getPopupWindow() && getSettings().lookupMode === 'online' &&
+  if (current && current.text === p.text && getPopupWindow() &&
+      ['online', 'fallback'].includes(getSettings().lookupMode) &&
       (current.awaitingStart || (current.controller && !current.controller.signal.aborted &&
         explanations.get(p.text) === current.controller))) {
     showPopupNearCursor()
     return
   }
-  const { session, existing, noProvider, manualAI } = createSession(p)
-  rootId = session.id
-  session.awaitingStart = !noProvider && !manualAI && !existing?.markdown
+  const { result, hasStructured } = createSession(p)
+  rootId = result.lookupId
   showPopupNearCursor()
-  popupSend(CH.LOOKUP_START, {
-    lookupId: session.id,
-    text: p.text,
-    source: session.source,
-    entryId: session.entryId,
-    isStarred: session.isStarred,
-    hasStructured: !!existing?.structured,
-    manualAI, matches: session.matches,
-    cachedMarkdown: existing?.markdown ?? null,
-    noProvider
-  })
+  popupSend(CH.LOOKUP_START, { ...result, source: p.source, hasStructured } satisfies LookupStartPayload)
 }
 
 /** 弹窗内嵌套查询：创建会话但不重置弹窗 UI（弹窗以卡片形式追加展示）。
@@ -342,18 +321,9 @@ export function createNestedLookup(
   const t = text.trim()
   if (!t || t.length > 200) throw new Error('无效查询文本')
   const ctx = context?.trim()
-  const { session, existing, noProvider, manualAI } = createSession({ text: t, source: 'selection' })
+  const { session, result } = createSession({ text: t, source: 'selection' })
   if (ctx && ctx.length <= 2000) session.context = ctx
-  return {
-    lookupId: session.id,
-    text: t,
-    entryId: session.entryId,
-    manualAI, matches: session.matches,
-    cachedMarkdown: existing?.markdown ?? null,
-    isStarred: session.isStarred,
-    noProvider,
-    context: session.context ?? null
-  }
+  return { ...result, context: session.context ?? null }
 }
 
 /** 开始/重查：构建消息并流式请求。force=true 时丢弃历史重新生成（弹窗「重新生成」按钮） */
@@ -363,14 +333,20 @@ export async function runAi(lookupId: string, force = false, question?: string):
     popupSend(CH.AI_ERROR, { lookupId, message: '查询已过期，请重新查询。' })
     return
   }
-  session.awaitingStart = false
   if (session.controller) return
+  const settings = getSettings()
+  // 弹窗就绪前可能切换查词模式，自动请求发出前再确认一次。手动讲解和追问不受命中限制。
+  const automatic = session.awaitingStart && shouldAutoExplain({ ...session, ...lookupOptions(settings) })
+  session.awaitingStart = false
+  if (!force && !question && !automatic) {
+    popupSend(CH.AI_ERROR, { lookupId, message: '已取消自动讲解' })
+    return
+  }
   const provider = getActiveProvider()
   if (!provider) {
     popupSend(CH.AI_ERROR, { lookupId, message: providerUnavailable() })
     return
   }
-  const settings = getSettings()
   const kind = session.kind
   const text = session.text
   let messages: ChatMessage[]

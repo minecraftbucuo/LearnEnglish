@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { ArrowUp, BookOpen, Library, RefreshCw, Settings2, Square, Star, Volume2, X } from 'lucide-react'
 import type { AiDonePayload, LookupStartPayload } from '@shared/types'
-import type { LocalMatch } from '@shared/books'
+import { lookupOptions, shouldAutoExplain, type LocalMatch } from '@shared/books'
 import type { AiChunkPayload, AiErrorPayload, NestedLookupResult } from '@shared/api'
 import { Md } from '../components/Md'
 import { BookArticle } from '../components/BookArticle'
@@ -132,22 +132,14 @@ export default function App(): React.JSX.Element {
           ? { ...x, card: { ...x.card, starred: stars[x.card.lookupId] } } : x))
       }),
       window.api.onSettingsChanged((s) => {
-        const noProvider = s.lookupMode === 'offline' || !s.providers.length || !s.activeProviderId
-        setSession((current) => current && { ...current, noProvider, manualAI: s.lookupMode !== 'online' })
-        setItems((xs) => xs.map((x) => x.kind === 'nested' ? { ...x, card: { ...x.card, noProvider } } : x))
+        const options = lookupOptions(s)
+        setSession((current) => current && { ...current, ...options })
+        setItems((xs) => xs.map((x) => x.kind === 'nested' ? { ...x, card: { ...x.card, noProvider: options.noProvider } } : x))
       }),
       window.api.onLookupStart((p) => {
         // 嵌套查询（Alt+Q 在弹窗内选词）：追加卡片，不重置当前内容
         if (p.nested) {
-          pushNestedCard({
-            matches: p.matches, manualAI: p.manualAI,
-            lookupId: p.lookupId,
-            text: p.text,
-            cachedMarkdown: p.cachedMarkdown ?? null,
-            isStarred: p.isStarred,
-            noProvider: p.noProvider,
-            context: p.context ?? null
-          })
+          pushNestedCard({ ...p, context: p.context ?? null })
           return
         }
         lookupIdRef.current = p.lookupId
@@ -171,16 +163,13 @@ export default function App(): React.JSX.Element {
           return
         }
         setCapturing(false)
-        setFromCache(false)
+        const auto = shouldAutoExplain(p)
+        setStreaming(auto)
+        setFromCache(!!p.cachedMarkdown)
         setItems([{ kind: 'bubble', role: 'user', content: p.text }])
         if (p.cachedMarkdown) {
-          setStreaming(false)
-          setFromCache(true)
           setItems((xs) => [...xs, { kind: 'bubble', role: 'assistant', content: p.cachedMarkdown! }])
-        } else if (p.noProvider || p.manualAI) {
-          setStreaming(false)
-        } else {
-          setStreaming(true)
+        } else if (auto) {
           void window.api.aiStart(p.lookupId)
         }
       }),
@@ -307,18 +296,9 @@ export default function App(): React.JSX.Element {
   }
 
   /** 弹窗内双击单词 → 嵌套查询卡片 */
-  function pushNestedCard(n: {
-    matches?: LocalMatch[]
-    manualAI?: boolean
-    lookupId: string
-    text: string
-    cachedMarkdown: string | null
-    isStarred: boolean
-    noProvider: boolean
-    context: string | null
-  }): void {
+  function pushNestedCard(n: NestedLookupResult): void {
     const fromCache = !!n.cachedMarkdown
-    const streaming = !fromCache && !n.noProvider && !n.manualAI
+    const streaming = shouldAutoExplain(n)
     followEnd.current = true
     setItems((xs) => [
       ...xs,
@@ -460,7 +440,7 @@ export default function App(): React.JSX.Element {
       await window.api.alert(r.message ?? '保存失败')
       return
     }
-    if (session?.manualAI || session?.noProvider || streaming) {
+    if (session?.lookupMode !== 'online' || session.noProvider || streaming) {
       await window.api.lookupText(t)
       return
     }

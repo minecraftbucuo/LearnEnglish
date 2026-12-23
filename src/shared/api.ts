@@ -1,5 +1,5 @@
 // preload 暴露给渲染进程的 window.api 类型定义
-import type { BookArticle, BookInfo, BookTransfer, BookWord, CollectionCounts, ImportPreview, LocalMatch } from './books'
+import type { BookArticle, BookInfo, BookTransfer, BookWord, CollectionCounts, ImportPreview, LookupContent } from './books'
 import type {
   AiDonePayload,
   AppSettings,
@@ -61,15 +61,11 @@ export interface SelectionRect {
 }
 
 /** 弹窗内双击查词：创建嵌套会话的结果 */
-export interface NestedLookupResult {
-  matches?: LocalMatch[]
-  manualAI?: boolean
+export interface NestedLookupResult extends LookupContent {
   lookupId: string
   text: string
   entryId: number | null
-  cachedMarkdown: string | null
   isStarred: boolean
-  noProvider: boolean
   context: string | null // 句中释义模式的句子上下文
 }
 

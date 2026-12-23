@@ -52,9 +52,11 @@ export function QuickLookup(): React.JSX.Element {
         {text && <button type="button" className="tool" title="清空查询" onClick={() => { setText(''); input.current?.focus() }}><X/></button>}
         <button className="tool enabled:text-teal-300" title="查询" type="submit" disabled={!text.trim()}><ArrowRight/></button>
       </form>
-      <Choice<LookupMode> label="查词模式" value={mode} className="w-44 shrink-0" options={[
+      <Choice<LookupMode> label="查词模式" value={mode} className="w-56 shrink-0" options={[
         { value: 'online', label: hasAI ? '自动 AI 讲解' : '自动 AI（未配置）' },
-        { value: 'local', label: '本地优先，手动 AI' }, { value: 'offline', label: '仅离线' }
+        { value: 'fallback', label: '本地优先，未命中自动 AI' },
+        { value: 'local', label: '本地优先，手动 AI' },
+        { value: 'offline', label: '仅离线' }
       ]} onChange={(lookupMode) => {
         void window.api.settingsSet({ lookupMode }).catch((err) => window.api.alert('切换查词模式失败', String(err)))
       }} />

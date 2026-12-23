@@ -1,3 +1,5 @@
+import type { AppSettings } from './types'
+
 export interface BookWord {
   word: string
   meaning: string
@@ -48,4 +50,22 @@ export interface ImportPreview {
 export interface BookTransfer { id: string; percent: number }
 export type Collection = 'starred' | 'unstarred'
 export interface CollectionCounts { starred: number; unstarred: number; fresh: number; due: number }
-export type LookupMode = 'online' | 'local' | 'offline'
+export const LOOKUP_MODES = ['online', 'fallback', 'local', 'offline'] as const
+export type LookupMode = typeof LOOKUP_MODES[number]
+
+export interface LookupContent {
+  lookupMode: LookupMode
+  noProvider: boolean
+  matches: LocalMatch[]
+  cachedMarkdown: string | null
+}
+
+export function lookupOptions({ lookupMode, providers, activeProviderId }: Pick<AppSettings, 'lookupMode' | 'providers' | 'activeProviderId'>) {
+  const noProvider = lookupMode === 'offline' || !activeProviderId || !providers.some((p) => p.id === activeProviderId)
+  return { lookupMode, noProvider }
+}
+
+export function shouldAutoExplain({ lookupMode, noProvider, matches, cachedMarkdown }: LookupContent): boolean {
+  if (noProvider || cachedMarkdown) return false
+  return lookupMode === 'online' || (lookupMode === 'fallback' && matches.length === 0)
+}

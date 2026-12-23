@@ -1,5 +1,6 @@
 import { ipcMain, app, net, shell } from 'electron'
 import { CH } from '@shared/channels'
+import { LOOKUP_MODES } from '@shared/books'
 import type {
   AppSettings,
   EntriesFilter,
@@ -239,7 +240,7 @@ export function registerIpc(): void {
   ipcMain.handle(CH.SETTINGS_GET, () => getSettings())
   ipcMain.handle(CH.SETTINGS_SET, (_e, patch: Partial<AppSettings>) => {
     if (patch.activeBook && !books.get(patch.activeBook)) throw new Error('请先安装这本词书')
-    if (patch.lookupMode && !['online', 'local', 'offline'].includes(patch.lookupMode)) throw new Error('查词模式无效')
+    if (patch.lookupMode !== undefined && !LOOKUP_MODES.includes(patch.lookupMode)) throw new Error('查词模式无效')
     if (patch.hotkeys) {
       const failed = registerShortcuts({ ...getSettings().hotkeys, ...patch.hotkeys })
       if (failed.length) {

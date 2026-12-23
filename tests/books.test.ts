@@ -5,12 +5,42 @@ import { join } from 'node:path'
 import test, { type TestContext } from 'node:test'
 import { Books } from '../src/main/books'
 import { articleCard, exportCsv, indexArticles, previewImport, readArticles } from '../src/main/book-data'
+import { LOOKUP_MODES, lookupOptions, shouldAutoExplain, type LookupContent } from '../src/shared/books'
 
 function fixture(t: TestContext) {
   const dir = mkdtempSync(join(tmpdir(), 'le-books-'))
   t.after(() => rmSync(dir, { recursive: true, force: true }))
   return dir
 }
+
+test('本地优先自动模式仅在词书、个人词表和生词本都没有释义时请求 AI', (t) => {
+  const books = new Books(fixture(t))
+  const base: LookupContent = { lookupMode: 'fallback', noProvider: false, matches: [], cachedMarkdown: null }
+  const lookup = (text: string) => shouldAutoExplain({ ...base, matches: books.lookup(text, '') })
+  assert.equal(lookup('study'), true)
+  const id = books.create('我的词表', [{ word: 'study', meaning: '学习' }, { word: 'look for', meaning: '寻找' }])
+  assert.equal(lookup('STUDY'), false)
+  assert.equal(lookup('look for'), false)
+  assert.equal(lookup('How do I study?'), true)
+  assert.equal(shouldAutoExplain({ ...base, matches: [{ word: 'study', meaning: '学习', source: '生词本' }] }), false)
+  assert.equal(shouldAutoExplain({ ...base, matches: [{ word: 'study', meaning: '学习', source: '词书', forms: ['studied'] }] }), false)
+  books.remove(id)
+  assert.equal(lookup('study'), true)
+})
+
+test('查词模式区分自动与手动，已有讲解或缺少可用供应商时均不自动请求', () => {
+  const provider = { id: 'test', name: 'test', baseURL: 'https://example.invalid', apiKey: '', chatModel: 'mock' }
+  for (const lookupMode of LOOKUP_MODES) {
+    const prefs = { lookupMode, providers: [provider], activeProviderId: provider.id }
+    const empty = { ...lookupOptions(prefs), matches: [], cachedMarkdown: null }
+    assert.equal(empty.noProvider, lookupMode === 'offline')
+    assert.equal(shouldAutoExplain(empty), lookupMode === 'online' || lookupMode === 'fallback')
+    assert.equal(shouldAutoExplain({ ...empty, matches: [{ word: 'go', meaning: '去', source: '词书' }] }), lookupMode === 'online')
+    assert.equal(shouldAutoExplain({ ...empty, cachedMarkdown: '既有讲解' }), false)
+    assert.equal(shouldAutoExplain({ ...empty, ...lookupOptions({ ...prefs, providers: [] }) }), false)
+    assert.equal(shouldAutoExplain({ ...empty, ...lookupOptions({ ...prefs, activeProviderId: 'deleted' }) }), false)
+  }
+})
 
 test('默认只提供一本可选词书，不自动下载；重启后个人词表可查可卸载', async (t) => {
   const dir = fixture(t)
