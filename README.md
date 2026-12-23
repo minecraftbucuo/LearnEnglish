@@ -204,10 +204,12 @@ pnpm dev         # 开发模式（主进程热重启 + 渲染进程 HMR）
 pnpm typecheck   # 类型检查
 pnpm test        # 隔离数据库及业务逻辑测试
 pnpm build       # 构建产物
-pnpm dist        # 直接输出到 dist/，每个平台只保留本次安装包及更新文件，不另建备份目录
+pnpm dist        # 输出到 dist/，只保留本次安装包及更新文件，Windows 另保留一份最新的 win-unpacked
 ```
 
 开发环境与发布流程对齐：Node.js 22、pnpm 12；Windows 10/11 或 Linux x64（X11 / KDE Wayland）。
+
+Windows 可直接运行 `dist/win-unpacked/LearnEnglish.exe`，无需安装。请保留整个目录，不要单独移动 exe。与安装版默认共用本机词库和设置，切换版本或重新打包前请从托盘退出正在运行的程序。再次打包会原地重建该目录，不保留旧副本。
 
 ## 🧱 技术栈
 

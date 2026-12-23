@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url'
 const dist = fileURLToPath(new URL('../dist', import.meta.url))
 const regularFile = (path) => lstatSync(path, { throwIfNoEntry: false })?.isFile()
 const platforms = [
-  { installer: /^LearnEnglish[ -]Setup[ -]\d+\.\d+\.\d+(?:[-+][\w.+-]+)?\.exe$/, unpacked: 'win-unpacked', binary: 'LearnEnglish.exe' },
+  { installer: /^LearnEnglish[ -]Setup[ -]\d+\.\d+\.\d+(?:[-+][\w.+-]+)?\.exe$/ },
   { installer: /^LearnEnglish-\d+\.\d+\.\d+(?:[-+][\w.+-]+)?-x86_64\.AppImage$/, unpacked: 'linux-unpacked', binary: 'learn-english' }
 ]
 
@@ -24,6 +24,8 @@ export async function afterAllArtifactBuild({ outDir, artifactPaths }) {
       const name = entry.name.replace(/\.blockmap$/, '')
       if (installer.test(name) && !built.has(name)) await unlink(join(dist, entry.name))
     }
+    // Windows 保留可直接运行的 win-unpacked，下次打包由 electron-builder 原地重建。
+    if (!unpacked) continue
     const dir = join(dist, unpacked)
     if (entries.some((e) => e.name === unpacked && e.isDirectory()) && await realpath(dir) === dir &&
         regularFile(join(dir, binary)) && regularFile(join(dir, 'resources', 'app.asar'))) {
