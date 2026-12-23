@@ -30,6 +30,7 @@ export default function App(): React.JSX.Element {
   const theme = useTheme()
   const [wordId, setWordId] = useState<number>()
   const [refreshKey, setRefreshKey] = useState(0)
+  const [lookupJump, setLookupJump] = useState(0)
   // 从学习页数据卡点进生词本时携带的学习状态筛选
   const [libraryStatus, setLibraryStatus] = useState<ReviewWordStatus | undefined>(undefined)
   const [aboutOpen, setAboutOpen] = useState(false)
@@ -42,6 +43,7 @@ export default function App(): React.JSX.Element {
       setRefreshKey((k) => k + 1)
     }
     if (tab === next) return
+    if (tab === 'settings') setLookupJump(0)
     const index = (key: Tab) => TABS.findIndex((item) => item.key === key)
     setDirection(index(next) > index(tab) ? 'forward' : 'back')
     setTab(next)
@@ -154,7 +156,10 @@ export default function App(): React.JSX.Element {
 
       {/* 内容区 */}
       <div className="flex min-w-0 flex-1 flex-col">
-        <QuickLookup />
+        <QuickLookup onOpenSettings={() => {
+          setLookupJump((n) => n + 1)
+          navigate('settings')
+        }} />
         <main data-direction={direction} className="min-h-0 flex-1 overflow-hidden bg-zinc-950">
           {tab === 'library' && <LibraryPage key={refreshKey} initialStatus={libraryStatus} initialId={wordId} />}
           {tab === 'books' && <BooksPage onStudy={() => navigate('review')} />}
@@ -163,7 +168,7 @@ export default function App(): React.JSX.Element {
             <ReviewPage active={tab === 'review' && !aboutOpen} onOpenWords={openWords} />
           </div>
           {tab === 'stats' && <StatsPage key={refreshKey} />}
-          {tab === 'settings' && <SettingsPage key={refreshKey} />}
+          {tab === 'settings' && <SettingsPage lookupJump={lookupJump} />}
         </main>
       </div>
 

@@ -6,8 +6,9 @@ import { Check, ChevronDown, Search, type LucideIcon } from 'lucide-react'
 type Option<T> = { value: T; label: string; icon?: LucideIcon }
 
 export function Choice<T extends string>({
-  label, value, options, onChange, className = '', compact = false
+  label, value, options, onChange, className = '', compact = false, ref
 }: {
+  ref?: React.Ref<HTMLButtonElement>
   label: string
   value: T
   options: Option<T>[]
@@ -20,7 +21,7 @@ export function Choice<T extends string>({
   return (
     <Select.Root<T> items={options} value={value} modal={false}
       onValueChange={(v) => { if (v !== null && v !== value) onChange(v) }}>
-      <Select.Trigger aria-label={label} title={current?.label}
+      <Select.Trigger ref={ref} aria-label={label} title={current?.label}
         className={`choice-trigger ${compact ? 'choice-compact' : ''} ${className}`}>
         {Icon && <Icon size={15} className="choice-icon" />}
         <Select.Value className="min-w-0 flex-1 truncate" />

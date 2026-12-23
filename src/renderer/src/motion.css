@@ -22,6 +22,12 @@
 .app-nav button:last-child:hover svg { transform: rotate(-12deg) scale(1.1); }
 .app-nav button:active svg { transform: scale(.88); }
 
+.settings { scroll-behavior: smooth; }
+.lookup-mode:focus { animation: lookup-focus 1.1s ease-out; }
+@keyframes lookup-focus {
+  0%, 35% { background-color: color-mix(in srgb, var(--accent) 16%, var(--color-zinc-900)); }
+}
+
 .theme-toggle { position: relative; }
 .theme-toggle svg {
   position: absolute;

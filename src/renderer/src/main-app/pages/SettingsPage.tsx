@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type {
   AppSettings,
   PromptCard,
@@ -12,6 +12,8 @@ import type {
 } from '@shared/types'
 import { thinkingMode, thinkingPlan } from '@shared/thinking'
 import { EDGE_VOICES } from '@shared/speech'
+import { lookupOptions } from '@shared/books'
+import { lookupChoices } from '../lookup-modes'
 import { DEFAULT_PROMPT_CARDS, PROMPT_KIND_LABELS } from '@shared/prompt-cards'
 import { StorageSettings } from '../StorageSettings'
 import { chooseTheme, useTheme } from '../../motion'
@@ -84,11 +86,18 @@ const PRESETS: {
 
 const PROMPT_KINDS = Object.keys(PROMPT_KIND_LABELS) as PromptKindKey[]
 
-export function SettingsPage(): React.JSX.Element {
+export function SettingsPage({ lookupJump }: { lookupJump: number }): React.JSX.Element {
   const updates = useUpdates()
   const theme = useTheme()
   const [settings, setSettings] = useState<AppSettings | null>(null)
   const [saved, setSaved] = useState(false)
+
+  // 首次跳转要等配置加载后控件挂载；在设置页再次点击时只重新定位，不重建编辑表单。
+  const focusLookup = useCallback((trigger: HTMLButtonElement | null) => {
+    if (!trigger || !lookupJump) return
+    trigger.focus({ preventScroll: true })
+    trigger.scrollIntoView({ block: 'center', behavior: 'auto' })
+  }, [lookupJump])
 
   useEffect(() => {
     void window.api.settingsGet().then(setSettings)
@@ -124,6 +133,16 @@ export function SettingsPage(): React.JSX.Element {
 
         {/* 单列居中，标准设置页布局 */}
         <div className="divide-y divide-zinc-800">
+        <section className="flex flex-wrap items-center justify-between gap-3 py-5">
+          <h2 className="text-[15px] font-semibold text-zinc-100">查词模式</h2>
+          <div className="flex flex-wrap items-center gap-3">
+            {settings.lookupMode !== 'offline' && lookupOptions(settings).noProvider &&
+              <span className="text-xs text-zinc-500">未配置 AI 供应商</span>}
+            <Choice ref={focusLookup} label="查词模式" value={settings.lookupMode} options={lookupChoices}
+              className="lookup-mode w-56" onChange={(lookupMode) => void save({ lookupMode })} />
+          </div>
+        </section>
+
         {/* AI 供应商 */}
         <Section
           title="AI 供应商"
