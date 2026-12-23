@@ -500,13 +500,7 @@ export function starCurrent(
     session.matches.push({ word: text, meaning: manual, source: '生词本' })
   }
   const next = !!manual || !entry.isStarred
-  if (next && session.matches.length) {
-    const match = session.matches[0]
-    const original = match.word.toLowerCase() === text.toLowerCase()
-    saveBookMeaning(entry.id, original ? match : {
-      word: text, meaning: match.word + ' 的变形 · ' + match.meaning, credited: match.credited
-    })
-  }
+  if (next && session.matches.length) saveBookMeaning(entry.id, session.matches[0])
   const updated = setStarred(entry.id, next)
   notifyLookupEntry(entry.id, updated)
   return { starred: next, entryId: entry.id }

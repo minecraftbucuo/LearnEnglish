@@ -367,8 +367,13 @@ export function saveStructured(
 ): Entry | null {
   if (context) db.prepare('UPDATE entries SET context = ? WHERE id = ?').run(context, id)
   if (structured) {
+    const entry = getEntryById(id)
+    const saved = entry?.structured
+    const bookWord = saved?.bookWord ?? (saved?.bookCredit ? entry?.text : undefined)
+    // 更换为 AI 讲解后仍可打开原词书，但不再把 AI 释义标成词书节选。
+    if (bookWord && !structured.bookWord) structured = { ...structured, bookWord }
     // 每次保存都自动补粗（本地正则，无 API 开销），保证结构化例句与全文讲解的加粗一致
-    const bolded = withTargetsBold(structured, getEntryById(id)?.text.trim() ?? '')
+    const bolded = withTargetsBold(structured, entry?.text.trim() ?? '')
     db.prepare('UPDATE entries SET structured = ?, updated_at = ? WHERE id = ?').run(
       JSON.stringify(bolded),
       nowIso(),
@@ -596,13 +601,18 @@ function toCard(row: EntryRow & ReviewRow, isNew: boolean, now?: Date): ReviewCa
 function definition(word: BookWord, saved?: StructuredData | null): StructuredData {
   if (saved?.definitionZh || saved?.translation) return saved
   return { type: 'word', ...saved, definitionZh: word.meaning, phonetic: saved?.phonetic || word.phonetic,
+    bookWord: word.credited ? word.word : undefined,
     examples: saved?.examples?.length ? saved.examples : word.example ? [word.example] : undefined, bookCredit: word.credited }
 }
 
 export function saveBookMeaning(id: number, word: BookWord): void {
   const entry = getEntryById(id)
   if (!entry || entry.structured?.definitionZh || entry.structured?.translation) return
-  db.prepare('UPDATE entries SET structured = ? WHERE id = ?').run(JSON.stringify(definition(word, entry.structured)), id)
+  const saved = definition(word, entry.structured)
+  if (entry.text.toLowerCase() !== word.word.toLowerCase()) {
+    saved.definitionZh = word.word + ' 的变形 · ' + word.meaning
+  }
+  db.prepare('UPDATE entries SET structured = ? WHERE id = ?').run(JSON.stringify(saved), id)
 }
 
 export function bookHistory() {

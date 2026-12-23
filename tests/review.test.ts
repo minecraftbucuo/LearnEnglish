@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { answer, answerBook, bookHistory, bookProgress, getEntryById, getPracticeQueue, getReviewQueue, getReviewStats, initDb, personalDefinitions,
-  collectionCounts, listEntries, saveStructured, setMastered, setStarred, setSuspended, undoAnswer, upsertLookup } from '../src/main/db'
+  collectionCounts, listEntries, saveBookMeaning, saveStructured, setMastered, setStarred, setSuspended, undoAnswer, upsertLookup } from '../src/main/db'
 
 function add(text: string) {
   const entry = upsertLookup({ text, type: 'word', source: 'manual' })
@@ -9,6 +9,23 @@ function add(text: string) {
 }
 
 const book = { id: 'one', title: '试学', words: [{ word: 'review', meaning: '复习' }, { word: 'test', meaning: '测试' }] }
+
+test('收藏变形词保留原拼写、词头和例句，AI 更新后仍可查原文', async (t) => {
+  const db = await initDb(':memory:')
+  t.after(() => db.close())
+  const id = add('studied')
+  const example = { en: 'I studied English.', zh: '我学过英语。' }
+  saveBookMeaning(id, { word: 'study', meaning: '学习', credited: true, article: true, example })
+  const { entry } = getReviewQueue(1).newCards[0]
+  assert.equal(entry.text, 'studied')
+  assert.equal(entry.structured?.definitionZh, 'study 的变形 · 学习')
+  assert.equal(entry.structured?.bookWord, 'study')
+  assert.deepEqual(entry.structured?.examples, [example])
+  const updated = saveStructured(id, { definitionZh: '研究过' }, '讲解')!
+  assert.equal(updated.structured?.bookWord, 'study')
+  assert.equal(updated.structured?.bookCredit, undefined)
+  assert.equal(updated.structured?.definitionZh, '研究过')
+})
 
 test('旧队列不能突破最新额度、错词提交或重复评分，练习不会提前引入新卡', async (t) => {
   const db = await initDb(':memory:')

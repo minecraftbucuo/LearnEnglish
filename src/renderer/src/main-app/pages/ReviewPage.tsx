@@ -693,7 +693,6 @@ function ReviewSession({
                     ))}
                   </div>
                 )}
-                {s.bookCredit && <BookArticle word={entry.text} />}
                 {s.keyPoints && s.keyPoints.length > 0 && (
                   <div>
                     {s.keyPoints.map((k, i) => (
@@ -718,6 +717,7 @@ function ReviewSession({
                 这条重点还没有讲解，去生词本查看详情或重新查询。
               </div>
             )}
+            {(s?.bookCredit || s?.bookWord) && <BookArticle word={s.bookWord ?? entry.text} />}
             {entry.note && (
               <div className="mt-3 rounded-lg bg-amber-500/10 px-3 py-2 text-xs leading-5 text-amber-200/80">
                 {entry.note}

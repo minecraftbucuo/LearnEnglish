@@ -135,13 +135,20 @@ export class Books {
   get(id: string): Indexed | undefined { return this.installed.get(id) }
 
   article(word: string): BookArticle[] {
-    const index = this.installed.get(remote.id)?.articles
-    if (!index || !index.has(word.toLowerCase())) return []
+    const book = this.installed.get(remote.id)
+    if (!book?.articles) return []
+    const key = word.toLowerCase()
+    // 旧收藏没有词头字段。原拼写优先，只有原形唯一时才回退。
+    if (!book.articles.has(key)) {
+      const hits = book.forms.get(key)
+      if (hits?.length !== 1) return []
+      word = hits[0].word
+    }
     this.checkDir()
     const path = join(this.dir, remote.id + '.json')
     const stat = lstatSync(path)
     if (!stat.isFile() || stat.size !== remote.bytes) throw new Error('词书已变化，请重新安装')
-    return readArticles(path, index, word)
+    return readArticles(path, book.articles, word)
   }
 
   lookup(text: string, active: string): LocalMatch[] {

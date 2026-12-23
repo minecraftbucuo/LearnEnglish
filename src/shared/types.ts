@@ -23,6 +23,7 @@ export interface StructuredData {
   grammar?: string
   sourceText?: string // 截图 OCR 转录原文
   bookCredit?: boolean
+  bookWord?: string // 原文索引使用的词头，可能与收藏的变形词不同
 }
 
 export interface ReviewState {
