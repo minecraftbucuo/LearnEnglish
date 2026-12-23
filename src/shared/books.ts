@@ -1,0 +1,45 @@
+export interface BookWord {
+  word: string
+  meaning: string
+  phonetic?: string
+  credited?: boolean
+  forms?: string[]
+  example?: { en: string; zh: string }
+}
+
+export interface WordBook {
+  id: string
+  title: string
+  words: BookWord[]
+}
+
+export interface LocalMatch extends BookWord {
+  source: string
+}
+
+export interface BookInfo {
+  id: string
+  title: string
+  kind: 'starter' | 'download' | 'personal'
+  count: number
+  installed: boolean
+  damaged?: boolean
+  bytes: number
+  download: number
+  version: string
+  source: string
+  url?: string
+  samples: string[]
+  progress?: { learned: number; mastered: number; overlap: number; paused: number }
+}
+
+export interface ImportPreview {
+  words: BookWord[]
+  duplicates: number
+  filled: number
+  invalid: number
+  missing: string[]
+}
+
+export interface BookTransfer { id: string; percent: number }
+export type LookupMode = 'online' | 'local' | 'offline'

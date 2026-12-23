@@ -137,7 +137,9 @@ test('存储合计包含日志、配置、两类备份和子目录，清空语�
   const { disk, dir, file } = fixture(t)
   mkdirSync(join(dir, 'backups'))
   mkdirSync(join(dir, 'Cache', 'data'), { recursive: true })
+  mkdirSync(join(dir, 'packs'))
   for (const [name, size] of Object.entries({
+    'packs/starter.json': 20, 'packs/ceelog.json.tmp': 30,
     'learn-english.db': 11, 'learn-english.db-shm': 2, 'learn-english.db-wal': 3,
     'config.json': 4, 'ui-prefs.json': 5, 'backups/daily-2026-12-22.db': 6,
     'backups/manual-1.db': 7, 'backups/manual-2.db': 8, 'Cache/data/other': 9
@@ -145,11 +147,12 @@ test('存储合计包含日志、配置、两类备份和子目录，清空语�
   disk.put('speech', frame, disk.generation)
   const bytes = statSync(file).size
   assert.deepEqual(await getStorageInfo(dir, disk), {
-    dataDir: dir, totalBytes: 55 + bytes, dbBytes: 11, dbWalBytes: 5, configBytes: 9,
+    dataDir: dir, totalBytes: 105 + bytes, dbBytes: 11, dbWalBytes: 5, configBytes: 9,
+    bookBytes: 20, bookTempBytes: 30,
     autoBackupBytes: 6, autoBackupCount: 1, manualBackupBytes: 15, manualBackupCount: 2,
     speechCount: 1, speechBytes: bytes, speechError: false, otherBytes: 9, incomplete: false
   })
   assert.ok(disk.clear())
   assert.equal(existsSync(file), false)
-  assert.equal((await getStorageInfo(dir, disk)).totalBytes, 55)
+  assert.equal((await getStorageInfo(dir, disk)).totalBytes, 105)
 })

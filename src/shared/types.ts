@@ -239,6 +239,8 @@ export interface StorageInfo {
   speechBytes: number
   speechCount: number
   speechError: boolean
+  bookBytes: number
+  bookTempBytes: number
   otherBytes: number
   totalBytes: number
   incomplete: boolean

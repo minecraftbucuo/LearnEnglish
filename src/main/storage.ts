@@ -8,7 +8,7 @@ export async function getStorageInfo(dataDir: string, disk: SpeechCache): Promis
   const result: StorageInfo = {
     dataDir, dbBytes: 0, dbWalBytes: 0, configBytes: 0,
     autoBackupBytes: 0, autoBackupCount: 0, manualBackupBytes: 0, manualBackupCount: 0,
-    speechBytes: 0, ...disk.stats(), otherBytes: 0, totalBytes: 0, incomplete: false
+    speechBytes: 0, ...disk.stats(), bookBytes: 0, bookTempBytes: 0, otherBytes: 0, totalBytes: 0, incomplete: false
   }
   async function scan(dir: string): Promise<void> {
     const entries = await readdir(dir, { withFileTypes: true })
@@ -22,6 +22,8 @@ export async function getStorageInfo(dataDir: string, disk: SpeechCache): Promis
         const name = entry.name
         result.totalBytes += size
         if (dir === dataDir && name === CACHE_FILE) result.speechBytes += size
+        else if (dir === join(dataDir, 'packs') && name.endsWith('.json.tmp')) result.bookTempBytes += size
+        else if (dir === join(dataDir, 'packs') && name.endsWith('.json')) result.bookBytes += size
         else if (dir === dataDir && name === 'learn-english.db') result.dbBytes += size
         else if (dir === dataDir && ['learn-english.db-shm', 'learn-english.db-wal'].includes(name)) result.dbWalBytes += size
         else if (dir === dataDir && ['config.json', 'ui-prefs.json'].includes(name)) result.configBytes += size
