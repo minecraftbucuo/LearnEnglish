@@ -1,12 +1,77 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { answer, getEntryById, getPracticeQueue, getReviewQueue, getReviewStats, initDb,
+import { answer, answerBook, bookHistory, bookProgress, getEntryById, getPracticeQueue, getReviewQueue, getReviewStats, initDb,
   listEntries, saveStructured, setMastered, setStarred, setSuspended, undoAnswer, upsertLookup } from '../src/main/db'
 
 function add(text: string) {
   const entry = upsertLookup({ text, type: 'word', source: 'manual' })
   return setStarred(entry.id, true)!.id
 }
+
+const book = { id: 'one', title: '试学', words: [{ word: 'review', meaning: '复习' }, { word: 'test', meaning: '测试' }] }
+
+test('个人重点优先，词书卡不伪造查询，跨书共享进度，暂停不会退还名额', async (t) => {
+  const db = await initDb(':memory:')
+  t.after(() => db.close())
+  const personal = add('Review')
+  const q = getReviewQueue(2, book)
+  assert.equal(q.bookNew, 1)
+  assert.equal(q.newCards[0].entry.id, personal)
+  assert.equal(q.newCards[1].entry.text, 'test')
+  assert.equal(listEntries().length, 1)
+  assert.equal(answerBook(book.words[0], 3, false, 2), null)
+  answer(personal, 3, 'recall')
+  setSuspended(personal, true)
+  assert.equal(getReviewQueue(1, book).newRemaining, 0)
+  const entry = answerBook(book.words[1], 1, false, 2)!
+  assert.equal(entry.lookupCount, 0)
+  assert.equal(entry.isStarred, false)
+  assert.equal(entry.structured?.definitionZh, '测试')
+  assert.equal(getReviewQueue(10, { ...book, id: 'two' }).bookNew, 0)
+  assert.deepEqual(bookProgress(book, bookHistory()), { learned: 1, overlap: 2, paused: 1, mastered: 0 })
+  assert.equal(getPracticeQueue()[0].entry.id, entry.id)
+  db.prepare('UPDATE review_state SET due_at = ? WHERE entry_id = ?').run('2000-01-01', entry.id)
+  assert.equal(getReviewQueue(0).due[0].entry.id, entry.id)
+  assert.equal(listEntries({ queriedOnly: true }).length, 1)
+  assert.equal(listEntries({ reviewStatus: 'learned' })[0].id, entry.id)
+  assert.equal(undoAnswer(entry.id), true)
+  assert.equal(getReviewQueue(2).newRemaining, 0)
+  assert.equal(getReviewQueue(2, book).bookNew, 1)
+  assert.equal(answerBook(book.words[1], 3, true, 2)?.mastered, true)
+  assert.equal(getReviewQueue(2, book).bookNew, 0)
+})
+
+test('复用历史词条，保护原句、释义、笔记、缓存与时间戳', async (t) => {
+  const db = await initDb(':memory:')
+  t.after(() => db.close())
+  const prev = upsertLookup({ text: 'Test', type: 'word', source: 'selection', context: 'A test.' })
+  saveStructured(prev.id, { definitionZh: '测验' }, '已有讲解')
+  db.prepare("UPDATE entries SET note='我的笔记', updated_at='2025' WHERE id=?").run(prev.id)
+  const saved = answerBook(book.words[1], 3, false, 1)!
+  assert.equal(saved.id, prev.id)
+  assert.equal(saved.note, '我的笔记')
+  assert.equal(saved.updatedAt, '2025')
+  assert.equal(saved.structured?.definitionZh, '测验')
+  assert.equal(saved.markdown, '已有讲解')
+  assert.equal(saved.lookupCount, 1)
+  assert.equal(saved.context, 'A test.')
+})
+
+test('错词按模式统计，连续答对两次退出，撤销可恢复，超过 30 天不入选', async (t) => {
+  const db = await initDb(':memory:')
+  t.after(() => db.close())
+  const entry = answerBook(book.words[1], 2, false, 1)!
+  answer(entry.id, 2, 'spelling', true)
+  assert.deepEqual(getReviewQueue(1).mistakes, { recall: 1, spelling: 1, dictation: 0 })
+  assert.equal(getPracticeQueue('dictation', true).length, 0)
+  for (let i = 0; i < 2; i++) answer(entry.id, 3, 'spelling', true)
+  assert.equal(getPracticeQueue('spelling', true).length, 0)
+  undoAnswer(entry.id)
+  assert.equal(getPracticeQueue('spelling', true).length, 1)
+  assert.deepEqual(getEntryById(entry.id)?.review, entry.review)
+  db.prepare("UPDATE review_logs SET reviewed_at='2000-01-01'").run()
+  assert.equal(getPracticeQueue('recall', true).length, 0)
+})
 
 test('热力图按本地日期连续返回 365 天，含闰日、零答题日和专项练习', async (t) => {
   const db = await initDb(':memory:')

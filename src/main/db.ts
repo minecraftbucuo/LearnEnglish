@@ -18,6 +18,7 @@ import type {
 import { preview, schedule } from '@shared/srs'
 import { isZhContent } from '@shared/text'
 import { isSingleWord, isZhShort } from './prompts'
+import type { BookInfo, BookWord, WordBook } from '@shared/books'
 
 let db: Database.Database
 
@@ -31,6 +32,7 @@ interface EntryRow {
   markdown: string | null
   note: string
   is_starred: number
+  book_learner: number
   suspended: number
   mastered: number
   lookup_count: number
@@ -171,6 +173,10 @@ export async function initDb(filename: string): Promise<Database.Database> {
   if (!cols.includes('mastered')) {
     db.exec('ALTER TABLE entries ADD COLUMN mastered INTEGER NOT NULL DEFAULT 0')
   }
+  if (!cols.includes('book_learner')) {
+    db.exec('ALTER TABLE entries ADD COLUMN book_learner INTEGER NOT NULL DEFAULT 0')
+  }
+  db.exec('CREATE INDEX IF NOT EXISTS idx_entries_word ON entries(text COLLATE NOCASE)')
   // 老库迁移：截图词条并入普通词条体系（截图=先转文字的普通查询，不再单独存图）
   const imgRows = db
     .prepare("SELECT id, image_path FROM entries WHERE source = 'image'")
@@ -240,6 +246,7 @@ function rowToEntry(r: EntryRow, joinedReview?: ReviewState | null): Entry {
     markdown: r.markdown ?? null,
     note: r.note,
     isStarred: !!r.is_starred,
+    bookLearner: !!r.book_learner,
     suspended: !!r.suspended,
     mastered: !!r.mastered,
     lookupCount: r.lookup_count,
@@ -405,6 +412,7 @@ export function listEntries(filter: EntriesFilter = {}): Entry[] {
     params.push(type)
   }
   if (starredOnly) conds.push('is_starred = 1')
+  if (filter.queriedOnly) conds.push('lookup_count > 0')
   if (masteredOnly) conds.push('mastered = 1')
   const fromIso = createdFrom ? localDayStartIso(createdFrom) : null
   if (fromIso) {
@@ -417,8 +425,7 @@ export function listEntries(filter: EntriesFilter = {}): Entry[] {
     params.push(toIso)
   }
   if (reviewStatus) {
-    // 按学习状态筛重点词：未学 / 今日新学 / 已学
-    conds.push('entries.is_starred = 1 AND entries.suspended = 0 AND entries.mastered = 0')
+    conds.push('(entries.is_starred = 1 OR entries.book_learner = 1) AND entries.suspended = 0 AND entries.mastered = 0')
     if (reviewStatus === 'new') {
       conds.push('(rs.entry_id IS NULL OR (rs.reps = 0 AND rs.lapses = 0 AND rs.introduced_at IS NULL))')
     } else if (reviewStatus === 'due') {
@@ -484,13 +491,14 @@ interface AnswerSnapshot {
   before: ReviewRow
   logId: number
   practice: boolean
+  firstBook?: boolean
 }
 const answerUndoStack: AnswerSnapshot[] = []
 const ANSWER_UNDO_LIMIT = 200
 
 export function answer(entryId: number, rating: Rating, mode: ReviewMode, practice = false): ReviewState | null {
   const entry = getEntryById(entryId)
-  if (!entry?.isStarred || entry.mastered || entry.suspended || !entry.review) return null
+  if (!entry || !(entry.isStarred || entry.bookLearner) || entry.mastered || entry.suspended || !entry.review) return null
   const row = db.prepare('SELECT * FROM review_state WHERE entry_id = ?').get(entryId) as ReviewRow
   const now = new Date()
   const iso = now.toISOString()
@@ -507,7 +515,7 @@ export function answer(entryId: number, rating: Rating, mode: ReviewMode, practi
       .run(entryId, rating, mode, row.interval_days, next?.intervalDays ?? row.interval_days,
         row.ease, iso, Number(practice)).lastInsertRowid
   })()
-  answerUndoStack.push({ before: row, logId: Number(logId), practice })
+  answerUndoStack.push({ before: row, logId: Number(logId), practice, firstBook: entry.bookLearner && !row.introduced_at && !practice })
   if (answerUndoStack.length > ANSWER_UNDO_LIMIT) answerUndoStack.shift()
   return getEntryById(entryId)?.review ?? null
 }
@@ -522,6 +530,7 @@ export function undoAnswer(entryId: number): boolean {
         reps = @reps, lapses = @lapses, last_reviewed_at = @last_reviewed_at,
         introduced_at = @introduced_at, fsrs_json = @fsrs_json WHERE entry_id = @entry_id`)
         .run(snap.before)
+      if (snap.firstBook) db.prepare('UPDATE entries SET book_learner = 0 WHERE id = ?').run(entryId)
     }
     return true
   })()
@@ -530,7 +539,7 @@ export function undoAnswer(entryId: number): boolean {
 }
 
 const ACTIVE_CARDS = `FROM review_state r JOIN entries e ON e.id = r.entry_id
-  WHERE e.is_starred = 1 AND e.suspended = 0 AND e.mastered = 0`
+  WHERE (e.is_starred = 1 OR e.book_learner = 1) AND e.suspended = 0 AND e.mastered = 0`
 const SEEN = '(r.reps > 0 OR r.lapses > 0 OR r.introduced_at IS NOT NULL)'
 const BATCH_SIZE = 20
 
@@ -542,38 +551,147 @@ function toCard(row: EntryRow & ReviewRow, isNew: boolean, now?: Date): ReviewCa
   }
 }
 
-export function getReviewQueue(dailyNew: number): ReviewQueue {
+function definition(word: BookWord, saved?: StructuredData | null): StructuredData {
+  if (saved?.definitionZh || saved?.translation) return saved
+  return { type: 'word', definitionZh: word.meaning, phonetic: word.phonetic,
+    examples: word.example ? [word.example] : undefined, bookCredit: word.credited, ...saved }
+}
+
+export function saveBookMeaning(id: number, word: BookWord): void {
+  const entry = getEntryById(id)
+  if (!entry || entry.structured?.definitionZh || entry.structured?.translation) return
+  db.prepare('UPDATE entries SET structured = ? WHERE id = ?').run(JSON.stringify(definition(word, entry.structured)), id)
+}
+
+export function bookHistory() {
+  // 只取轻量字段，多个词书共用一次扫描；兼容早期区分大小写的重复条目。
+  const rows = db.prepare(`SELECT lower(e.text) AS key, MAX(e.is_starred) AS starred,
+    MAX(e.suspended) AS paused, MAX(e.mastered) AS mastered, MAX(COALESCE(${SEEN}, 0)) AS learned
+    FROM entries e LEFT JOIN review_state r ON r.entry_id = e.id GROUP BY e.text COLLATE NOCASE`).all() as
+    { key: string; starred: number; paused: number; mastered: number; learned: number }[]
+  return new Map(rows.map((r) => [r.key, r]))
+}
+
+export function bookProgress(book: WordBook, history: ReturnType<typeof bookHistory>): BookInfo['progress'] {
+  const result = { learned: 0, mastered: 0, paused: 0, overlap: 0 }
+  for (const word of book.words) {
+    const row = history.get(word.word.toLowerCase())
+    if (!row) continue
+    result.overlap++
+    if (row.mastered) result.mastered++
+    else if (row.paused) result.paused++
+    else if (row.learned) result.learned++
+  }
+  return result
+}
+
+function bookCard(book: WordBook, word: BookWord, id: number, now: Date): ReviewCard {
+  const iso = now.toISOString()
+  const state: ReviewState = { entryId: id, ease: 2.5, intervalDays: 0, dueAt: iso, reps: 0,
+    lapses: 0, introducedAt: null, lastReviewedAt: null }
+  return { bookId: book.id, isNew: true, state, intervals: preview(state, null, now), entry: {
+    id, text: word.word, type: 'word', context: null, source: 'manual', structured: definition(word),
+    markdown: null, note: '', isStarred: false, suspended: false, mastered: false,
+    lookupCount: 0, createdAt: iso, updatedAt: iso, review: state
+  } }
+}
+
+/** 词书预览不落库。答题时重新检查同词是否已在其他窗口加入、暂停或熟记。 */
+export function answerBook(word: BookWord, rating: Rating, mastered: boolean, dailyNew: number): Entry | null {
+  return db.transaction(() => {
+    const rows = db.prepare('SELECT id FROM entries WHERE text = ? COLLATE NOCASE').all(word.word) as { id: number }[]
+    let entry: Entry | null = null
+    for (const row of rows) {
+      const other = getEntryById(row.id)!
+      if (other.mastered || other.suspended || other.isStarred || other.bookLearner || other.review?.introducedAt ||
+          other.review?.lapses || other.review?.reps) return null
+      if (!entry || other.text === word.word) entry = other
+    }
+    if (!mastered && introducedToday() >= Math.trunc(dailyNew)) return null
+    const now = nowIso()
+    const id = entry?.id ?? Number(db.prepare(`INSERT INTO entries
+      (text, type, source, lookup_count, created_at, updated_at) VALUES (?, 'word', 'manual', 0, ?, ?)`)
+      .run(word.word, now, now).lastInsertRowid)
+    saveBookMeaning(id, word)
+    if (mastered) return setMastered(id, true)
+    db.prepare('UPDATE entries SET book_learner = 1 WHERE id = ?').run(id)
+    ensureReviewState(id)
+    answer(id, rating, 'recall')
+    return getEntryById(id)
+  })()
+}
+
+function introducedToday(): number {
+  return db.prepare('SELECT count(*) FROM review_state WHERE introduced_at >= ?').pluck()
+    .get(localDayStartIso(localDateStr(new Date()))) as number
+}
+
+// 同一模式下连续两次答对后移出错词本；按近 30 天出错次数、最近一次错误排序。
+function mistakes(): Record<ReviewMode, number[]> {
+  const since = new Date()
+  since.setDate(since.getDate() - 29)
+  since.setHours(0, 0, 0, 0)
+  const rows = db.prepare(`WITH attempts AS (
+    SELECT l.entry_id, l.mode, l.rating, l.reviewed_at,
+      ROW_NUMBER() OVER (PARTITION BY l.entry_id, l.mode ORDER BY l.id DESC) AS pos
+    FROM review_logs l JOIN entries e ON e.id = l.entry_id JOIN review_state r ON r.entry_id = e.id
+    WHERE l.reviewed_at >= ? AND (e.is_starred OR e.book_learner) AND NOT e.suspended AND NOT e.mastered
+      AND ${SEEN} AND (l.mode = 'recall' OR e.type = 'word')
+  ) SELECT entry_id, mode FROM attempts WHERE rating < 3 GROUP BY entry_id, mode
+    HAVING MIN(pos) <= 2 ORDER BY COUNT(*) DESC, MAX(reviewed_at) DESC`).all(since.toISOString()) as
+    { entry_id: number; mode: ReviewMode }[]
+  const ids: Record<ReviewMode, number[]> = { recall: [], spelling: [], dictation: [] }
+  for (const r of rows) if (Object.hasOwn(ids, r.mode)) ids[r.mode].push(r.entry_id)
+  return ids
+}
+
+export function getReviewQueue(dailyNew: number, book?: WordBook): ReviewQueue {
   const now = new Date()
   const iso = now.toISOString()
   const counts = db.prepare(`SELECT
     COUNT(*) FILTER (WHERE ${SEEN} AND r.due_at <= ?) AS dueCount,
     MIN(r.due_at) FILTER (WHERE ${SEEN} AND r.due_at > ?) AS nextDue,
-    COUNT(*) FILTER (WHERE NOT ${SEEN}) AS available,
-    COUNT(*) FILTER (WHERE r.introduced_at >= ?) AS introduced
-    ${ACTIVE_CARDS}`).get(iso, iso, localDayStartIso(localDateStr(now))) as {
-      dueCount: number; nextDue: string | null; available: number; introduced: number
+    COUNT(*) FILTER (WHERE NOT ${SEEN}) AS available
+    ${ACTIVE_CARDS}`).get(iso, iso) as {
+      dueCount: number; nextDue: string | null; available: number
     }
-  const newRemaining = Math.min(counts.available, Math.max(0, Math.trunc(dailyNew) - counts.introduced))
+  const quota = Math.max(0, Math.trunc(dailyNew) - introducedToday())
+  const personal = Math.min(counts.available, quota)
   const due = db.prepare(`SELECT e.*, r.* ${ACTIVE_CARDS} AND ${SEEN} AND r.due_at <= ?
     ORDER BY r.due_at, e.id LIMIT ?`).all(iso, BATCH_SIZE) as (EntryRow & ReviewRow)[]
   const fresh = db.prepare(`SELECT e.*, r.* ${ACTIVE_CARDS} AND NOT ${SEEN}
     ORDER BY e.lookup_count DESC, e.created_at DESC, e.id LIMIT ?`)
-    .all(Math.min(BATCH_SIZE, newRemaining)) as (EntryRow & ReviewRow)[]
+    .all(Math.min(BATCH_SIZE, personal)) as (EntryRow & ReviewRow)[]
+  const newCards = fresh.map((r) => toCard(r, true, now))
+  let bookNew = 0
+  if (book && quota > personal) {
+    const history = bookHistory()
+    for (const word of book.words) {
+      const row = history.get(word.word.toLowerCase())
+      if (row && (row.starred || row.paused || row.mastered || row.learned)) continue
+      bookNew++
+      if (newCards.length < BATCH_SIZE) newCards.push(bookCard(book, word, -bookNew, now))
+      if (bookNew + personal >= quota) break
+    }
+  }
+  const errors = mistakes()
   return {
     due: due.map((r) => toCard(r, false, now)), dueCount: counts.dueCount, nextDue: counts.nextDue,
-    newCards: fresh.map((r) => toCard(r, true, now)), newRemaining
+    newCards, newRemaining: personal + bookNew, bookTitle: book?.title, bookNew,
+    mistakes: { recall: errors.recall.length, spelling: errors.spelling.length, dictation: errors.dictation.length }
   }
 }
 
-export function getPracticeQueue(mode: ReviewMode = 'recall'): ReviewCard[] {
+export function getPracticeQueue(mode: ReviewMode = 'recall', errorsOnly = false): ReviewCard[] {
   // 先只打乱 id，避免把全部长篇讲解带进排序和 IPC；筛选后再截取一轮。
-  const candidates = db.prepare(`SELECT e.id, e.text ${ACTIVE_CARDS} AND ${SEEN}
+  const candidates = errorsOnly ? mistakes()[mode].map((id) => ({ id })) : db.prepare(`SELECT e.id, e.text ${ACTIVE_CARDS} AND ${SEEN}
     ${mode === 'recall' ? '' : "AND e.type = 'word'"} ORDER BY RANDOM()`).iterate() as Iterable<{ id: number; text: string }>
   const select = db.prepare(`SELECT e.*, r.* ${ACTIVE_CARDS} AND e.id = ?`)
   const result: ReviewCard[] = []
-  for (const { id, text } of candidates) {
-    if (mode !== 'recall' && (isZhContent(text) || !/[A-Za-z]/.test(text))) continue
+  for (const { id } of candidates) {
     const card = toCard(select.get(id) as EntryRow & ReviewRow, false)
+    const text = card.entry.text
+    if (mode !== 'recall' && (isZhContent(text) || !/[A-Za-z]/.test(text))) continue
     const meaning = card.entry.structured
     if (mode === 'spelling' && !(meaning?.definitionZh || meaning?.translation)) continue
     result.push(card)
@@ -590,8 +708,7 @@ export function getReviewStats(): ReviewStats {
   const reviewRows = db
     .prepare(
       `SELECT r.ease, r.interval_days, r.due_at, r.reps, r.lapses, r.introduced_at
-       FROM review_state r JOIN entries e ON e.id = r.entry_id
-       WHERE e.is_starred = 1 AND e.suspended = 0 AND e.mastered = 0`
+       ${ACTIVE_CARDS}`
     )
     .all() as ReviewRow[]
 

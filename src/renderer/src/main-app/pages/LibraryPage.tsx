@@ -164,7 +164,7 @@ export function LibraryPage({
           {entries.length === 0 && <p className="p-8 text-center text-sm text-zinc-500">{filtered || query ? '没有匹配的词条' : '暂无查询记录'}</p>}
           {entries.map((e) => {
             const meaning = e.structured?.definitionZh || e.structured?.translation || e.structured?.equivalents?.[0]?.en
-            const state = e.mastered ? '熟记' : e.suspended ? '暂停' : !e.isStarred ? '' : !e.review?.introducedAt ? '未学' : new Date(e.review.dueAt).getTime() <= Date.now() ? '待复习' : '已学'
+            const state = e.mastered ? '熟记' : e.suspended ? '暂停' : !(e.isStarred || e.bookLearner) ? '' : !e.review?.introducedAt ? '未学' : new Date(e.review.dueAt).getTime() <= Date.now() ? '待复习' : '已学'
             return (
               <button key={e.id} onClick={() => setSelected(e)}
                 className={`flex w-full items-center gap-3 border-b border-zinc-800 px-4 py-3 text-left transition ${
@@ -437,7 +437,8 @@ function EntryDetail({
           </div>
         </div>
 
-        {entry.review && entry.isStarred && !entry.mastered && !entry.suspended && (
+        {entry.structured?.bookCredit && <div className="text-xs text-zinc-500">Ceelog · CC BY-SA 4.0 · AI 释义节选</div>}
+        {entry.review && (entry.isStarred || entry.bookLearner) && !entry.mastered && !entry.suspended && (
           <div className="rounded-lg bg-zinc-800/60 px-3 py-2 text-xs text-zinc-400">
             {entry.review.lastReviewedAt ? (
               <>遗忘 {entry.review.lapses} 次 · 下次复习 {fmtDateTime(entry.review.dueAt)}</>

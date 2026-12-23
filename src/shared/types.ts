@@ -21,6 +21,7 @@ export interface StructuredData {
   keyPoints?: { term: string; explanation: string }[]
   grammar?: string
   sourceText?: string // 截图 OCR 转录原文
+  bookCredit?: boolean
 }
 
 export interface ReviewState {
@@ -44,6 +45,7 @@ export interface Entry {
   markdown: string | null // 最近一次 AI 讲解原文（缓存复用，避免重复调 API）
   note: string
   isStarred: boolean
+  bookLearner?: boolean
   suspended: boolean
   mastered: boolean // 用户手动标记「熟记」，退出所有复习队列（区别于 stats 按间隔≥21天推算的掌握）
   lookupCount: number
@@ -52,7 +54,7 @@ export interface Entry {
   review: ReviewState | null
 }
 
-/** 学习状态筛选：未学 / 今日新学 / 已学（仅重点词） */
+/** 学习状态筛选：个人重点及正式学习的词书卡 */
 export type ReviewWordStatus = 'new' | 'today' | 'learned' | 'due'
 
 export interface EntriesFilter {
@@ -60,6 +62,7 @@ export interface EntriesFilter {
   query?: string
   type?: EntryType | 'all'
   starredOnly?: boolean
+  queriedOnly?: boolean
   masteredOnly?: boolean // 只看熟记的词条
   reviewStatus?: ReviewWordStatus
   createdFrom?: string // 本地日期 YYYY-MM-DD（含当天 0 点起）
@@ -69,6 +72,7 @@ export interface EntriesFilter {
 }
 
 export interface ReviewCard {
+  bookId?: string // 尚未正式入库的词书卡
   entry: Entry
   state: ReviewState
   isNew: boolean
@@ -85,6 +89,9 @@ export interface EntryChat {
 }
 
 export interface ReviewQueue {
+  bookTitle?: string
+  bookNew: number
+  mistakes: Record<ReviewMode, number>
   due: ReviewCard[]
   dueCount: number
   nextDue: string | null
