@@ -70,6 +70,15 @@ test('个人词表预览查重补义、保留引号和逗号，导出防表格�
   assert.throws(() => previewImport('123'.repeat(400000), () => undefined))
 })
 
+test('导入短语时连续空格不截断原词，本地补义不覆盖手写音标', () => {
+  const preview = previewImport('look  for\nlook for  寻找\nnext   week\ntest,,/test/\ncome    up,提出',
+    (word) => word === 'test' ? { word, meaning: '测试', phonetic: '/other/' } : undefined)
+  assert.equal(preview.duplicates, 1)
+  assert.deepEqual(preview.missing, ['next week'])
+  assert.deepEqual(preview.words.map((w) => [w.word, w.meaning]), [['look for', '寻找'], ['test', '测试'], ['come up', '提出']])
+  assert.equal(preview.words[1].phonetic, '/test/')
+})
+
 test('空间不足时不发起下载、不覆盖旧文件；可选目录异常不阻止启动', async (t) => {
   const dir = fixture(t)
   const id = new Books(dir).create('测验', [{ word: 'abc', meaning: '字母' }])

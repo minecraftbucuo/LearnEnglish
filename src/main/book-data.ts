@@ -113,8 +113,9 @@ export function previewImport(text: string, find: (key: string) => BookWord | un
   if (/^(word|单词|英文)$/i.test(lines[0]?.[0] ?? '') && /^(meaning|definition|中文|释义|中文释义)$/i.test(lines[0][1])) lines.shift()
   if (lines.length > 10000) throw new Error('每本最多 10,000 行')
   for (const fields of lines) {
-    const pair = fields.length === 1 && fields[0].trim().match(/^(.+?)\s+((?:[^a-zA-Z]|[a-z]+\.).*)$/i)
-    const [word, meaning = '', phonetic = '', attribution = ''] = pair ? pair.slice(1) : fields.map((s) => s.trim())
+    const pair = fields.length === 1 && fields[0].trim().match(/^(.+?)\s+((?:[^a-zA-Z\s]|[a-z]+\.).*)$/i)
+    const [raw, meaning = '', phonetic = '', attribution = ''] = pair ? pair.slice(1) : fields.map((s) => s.trim())
+    const word = raw.replace(/ +/g, ' ')
     if (!validWord.test(word) || word.length > 64 || meaning.length > 500 || phonetic.length > 100 ||
         fields.length > 4 || /[\u0000-\u001f\ufffd]/.test(meaning + phonetic)) {
       result.invalid++
@@ -135,7 +136,7 @@ export function previewImport(text: string, find: (key: string) => BookWord | un
       if (!local?.meaning || local.meaning.length > 500 || (local.phonetic?.length ?? 0) > 100) result.missing.push(item.word)
       else {
         result.filled++
-        result.words.push({ word: item.word, meaning: local.meaning, phonetic: local.phonetic, credited: local.credited })
+        result.words.push({ word: item.word, meaning: local.meaning, phonetic: item.phonetic || local.phonetic, credited: local.credited })
       }
     }
   }
