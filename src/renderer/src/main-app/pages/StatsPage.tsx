@@ -5,7 +5,11 @@ export function StatsPage(): React.JSX.Element {
   const [stats, setStats] = useState<ReviewStats | null>(null)
 
   useEffect(() => {
-    void window.api.reviewStats().then(setStats)
+    const refresh = () => void window.api.reviewStats().then(setStats)
+    refresh()
+    const off = window.api.onEntriesChanged(refresh)
+    window.addEventListener('focus', refresh)
+    return () => { off(); window.removeEventListener('focus', refresh) }
   }, [])
 
   if (!stats)
@@ -187,7 +191,7 @@ function Donut({
   const segs = [
     { v: buckets.mastered, color: 'var(--accent)', label: '已掌握（≥21天）' },
     { v: buckets.learning, color: 'var(--color-sky-300)', label: '巩固中（1~20天）' },
-    { v: buckets.fresh, color: 'var(--color-amber-300)', label: '刚学（未毕业）' }
+    { v: buckets.fresh, color: 'var(--color-amber-300)', label: '短时复习（不足 1 天）' }
   ]
   const C = 2 * Math.PI * 44
   // 预计算每段弧长与起点偏移（顺时针接力排布）

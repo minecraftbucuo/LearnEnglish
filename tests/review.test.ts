@@ -10,6 +10,59 @@ function add(text: string) {
 
 const book = { id: 'one', title: '试学', words: [{ word: 'review', meaning: '复习' }, { word: 'test', meaning: '测试' }] }
 
+test('旧队列不能突破最新额度、错词提交或重复评分，练习不会提前引入新卡', async (t) => {
+  const db = await initDb(':memory:')
+  t.after(() => db.close())
+  const a = add('one')
+  const b = add('two')
+  assert.equal(getReviewQueue(2).newCards.length, 2)
+  assert.equal(answer(a, 1, 'recall', false, 0), null)
+  assert.equal(answer(a, 3, 'recall', false, 1, 'old'), null)
+  assert.equal(answer(a, 3, 'recall', true), null)
+  const state = answer(a, 1, 'recall', false, 1, 'one')!
+  assert.equal(state.reps, 1)
+  assert.equal(answer(a, 3, 'recall', false, 1), null)
+  assert.equal(answer(b, 3, 'recall', false, 1), null)
+  assert.equal(answerBook(book.words[0], 3, false, 1), null)
+  assert.equal(db.prepare('SELECT count(*) FROM review_logs').pluck().get(), 1)
+  assert.deepEqual(getEntryById(a)?.review, state)
+  assert.ok(undoAnswer(a))
+  assert.ok(answer(b, 3, 'recall', false, 1))
+})
+
+test('今日新学、筛选和额度在取消星标、暂停、熟记和本地跨日时保持一致', async (t) => {
+  const db = await initDb(':memory:')
+  t.after(() => db.close())
+  t.mock.timers.enable({ apis: ['Date'], now: new Date(2026, 1, 1, 23, 59, 50) })
+  const ids = [add('one'), add('two'), add('three')]
+  for (const id of ids) answer(id, 3, 'recall')
+  add('four')
+  setStarred(ids[0], false)
+  setSuspended(ids[1], true)
+  setMastered(ids[2], true)
+  assert.equal(getReviewStats().newToday, 3)
+  assert.deepEqual(listEntries({ reviewStatus: 'today' }).map((e) => e.id).sort(), ids)
+  assert.equal(getReviewQueue(3).newRemaining, 0)
+  t.mock.timers.tick(10_000)
+  assert.equal(getReviewStats().newToday, 0)
+  assert.equal(listEntries({ reviewStatus: 'today' }).length, 0)
+  assert.equal(getReviewQueue(3).newRemaining, 1)
+})
+
+test('分钟级 FSRS 卡与天级卡正确分组，旧卡缺首次日期也不占今日新词额度', async (t) => {
+  const db = await initDb(':memory:')
+  t.after(() => db.close())
+  const legacy = add('legacy')
+  db.prepare("UPDATE review_state SET reps=2, due_at='2020-01-01' WHERE entry_id=?").run(legacy)
+  assert.ok(answer(legacy, 3, 'recall', false, 0))
+  assert.equal(getReviewStats().newToday, 0)
+  assert.equal(getReviewQueue(0).newRemaining, 0)
+  answer(add('forgot'), 1, 'recall')
+  answer(add('fuzzy'), 2, 'recall')
+  add('not started')
+  assert.deepEqual(getReviewStats().buckets, { fresh: 2, learning: 1, mastered: 0 })
+})
+
 test('个人词库自动分类词句，加星切换不复制讲解、计次或改变暂停状态', async (t) => {
   const db = await initDb(':memory:')
   t.after(() => db.close())

@@ -56,6 +56,7 @@ export function ReviewPage({
   const [queueInfo, setQueueInfo] = useState<ReviewQueue | null>(null)
   const [stats, setStats] = useState<ReviewStats | null>(null)
   const busy = useRef(false)
+  const batchLimit = useRef(0)
   const [recent, setRecent] = useState<Entry[]>([])
   const [error, setError] = useState('')
   const version = useRef(0)
@@ -93,7 +94,10 @@ export function ReviewPage({
   }, [active, phase, load])
 
   useEffect(() => window.api.onSettingsChanged((s) => {
-    if (phase === 'session' && queue.slice(idx).some((card) => card.bookId && card.bookId !== s.activeBook)) {
+    if (phase !== 'session') return
+    const remaining = queue.slice(idx)
+    if (remaining.some((card) => card.bookId && card.bookId !== s.activeBook) ||
+        (s.dailyNew < batchLimit.current && remaining.some((card) => card.isNew))) {
       setPhase('idle')
     }
   }), [queue, phase, idx])
@@ -108,6 +112,7 @@ export function ReviewPage({
         cards = await window.api.practiceQueue(kind, errorsOnly)
       } else {
         const q = await window.api.reviewQueue()
+        batchLimit.current = q.dailyNew
         cards = kind === 'daily' ? [...q.due, ...q.newCards] : q.newCards
       }
       if (!cards.length) {
@@ -139,10 +144,10 @@ export function ReviewPage({
       const entryId = bookEntry?.id ?? card.entry.id
       const saved = card.bookId ? bookEntry : mastered
         ? await window.api.entrySetMastered(entryId, true)
-        : await window.api.reviewAnswer(entryId, rating, answerMode, practice || !!card.relearn)
+        : await window.api.reviewAnswer(entryId, rating, answerMode, practice || !!card.relearn, card.entry.text)
       if (!saved) {
         setPhase('idle')
-        await window.api.alert('词条状态已更改，请重新开始本轮。')
+        await window.api.alert('词条或学习计划已更改，请重新开始本轮。')
         return
       }
       // 一轮至多额外巩固一次，原排期仍由首次作答决定。避免尾卡原地循环。

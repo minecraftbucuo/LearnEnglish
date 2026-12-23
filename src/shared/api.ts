@@ -150,7 +150,7 @@ export interface Api {
   bookCreate(title: string, text: string): Promise<string>
   bookExport(id: string): Promise<void>
   bookAnswer(id: string, word: string, rating: Rating, mastered: boolean): Promise<Entry | null>
-  reviewAnswer(entryId: number, rating: Rating, mode: ReviewMode, practice: boolean): Promise<ReviewState | null>
+  reviewAnswer(entryId: number, rating: Rating, mode: ReviewMode, practice: boolean, expectedText: string): Promise<ReviewState | null>
   /** 撤销该词条最近一次复习作答（复习会话回到上一张重评），无可撤销记录时返回 false */
   reviewUndo(entryId: number): Promise<boolean>
   reviewStats(): Promise<ReviewStats>

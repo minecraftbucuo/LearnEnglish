@@ -406,6 +406,11 @@ function localDayEndIso(day: string): string | null {
   return dt.toISOString()
 }
 
+function todayRange(): [string, string] {
+  const day = localDateStr(new Date())
+  return [localDayStartIso(day)!, localDayEndIso(day)!]
+}
+
 // 下载、初识和仅因词书学习保存的卡不属于个人查询历史。
 const UNSTARRED_QUERIES = 'is_starred = 0 AND lookup_count > 0'
 
@@ -454,17 +459,17 @@ export function listEntries(filter: EntriesFilter = {}): Entry[] {
     conds.push('created_at < ?')
     params.push(toIso)
   }
-  if (reviewStatus) {
+  if (reviewStatus === 'today') {
+    // 今日新学是历史事实，取消星标、暂停或标熟记都不退还已用名额。
+    conds.push('rs.introduced_at >= ? AND rs.introduced_at < ?')
+    params.push(...todayRange())
+  } else if (reviewStatus) {
     conds.push('(entries.is_starred = 1 OR entries.book_learner = 1) AND entries.suspended = 0 AND entries.mastered = 0')
     if (reviewStatus === 'new') {
       conds.push('(rs.entry_id IS NULL OR (rs.reps = 0 AND rs.lapses = 0 AND rs.introduced_at IS NULL))')
     } else if (reviewStatus === 'due') {
       conds.push('(rs.reps > 0 OR rs.lapses > 0 OR rs.introduced_at IS NOT NULL) AND rs.due_at <= ?')
       params.push(nowIso())
-    } else if (reviewStatus === 'today') {
-      conds.push(
-        "rs.introduced_at IS NOT NULL AND date(rs.introduced_at, 'localtime') = date('now', 'localtime')"
-      )
     } else {
       conds.push('(rs.reps > 0 OR rs.lapses > 0 OR rs.introduced_at IS NOT NULL)')
     }
@@ -526,18 +531,25 @@ interface AnswerSnapshot {
 const answerUndoStack: AnswerSnapshot[] = []
 const ANSWER_UNDO_LIMIT = 200
 
-export function answer(entryId: number, rating: Rating, mode: ReviewMode, practice = false): ReviewState | null {
+export function answer(entryId: number, rating: Rating, mode: ReviewMode, practice = false,
+  dailyNew = 200, expectedText?: string): ReviewState | null {
   const entry = getEntryById(entryId)
   if (!entry || !(entry.isStarred || entry.bookLearner) || entry.mastered || entry.suspended || !entry.review) return null
+  if (expectedText !== undefined && entry.text !== expectedText) return null
+  if (![1, 2, 3].includes(rating) || !['recall', 'spelling', 'dictation'].includes(mode)) return null
   const row = db.prepare('SELECT * FROM review_state WHERE entry_id = ?').get(entryId) as ReviewRow
   const now = new Date()
   const iso = now.toISOString()
+  // 已打开的会话可能过期：新卡以作答时上限为准，正式复习不能重复提交。
+  const seen = row.reps > 0 || row.lapses > 0 || row.introduced_at !== null
+  if (!seen && (practice || introducedToday() >= Math.trunc(dailyNew))) return null
+  if (seen && !practice && row.due_at > iso) return null
   const next = practice ? null : schedule(entry.review, row.fsrs_json, rating, now)
   const logId = db.transaction(() => {
     if (next) {
       db.prepare(`UPDATE review_state SET interval_days = ?, due_at = ?, reps = ?, lapses = ?,
         last_reviewed_at = ?, introduced_at = COALESCE(introduced_at, ?), fsrs_json = ? WHERE entry_id = ?`)
-        .run(next.intervalDays, next.dueAt, next.reps, next.lapses, iso, iso, next.fsrs, entryId)
+        .run(next.intervalDays, next.dueAt, next.reps, next.lapses, iso, seen ? null : iso, next.fsrs, entryId)
     }
     return db.prepare(`INSERT INTO review_logs
       (entry_id, rating, mode, interval_before, interval_after, ease_after, reviewed_at, practice)
@@ -545,7 +557,7 @@ export function answer(entryId: number, rating: Rating, mode: ReviewMode, practi
       .run(entryId, rating, mode, row.interval_days, next?.intervalDays ?? row.interval_days,
         row.ease, iso, Number(practice)).lastInsertRowid
   })()
-  answerUndoStack.push({ before: row, logId: Number(logId), practice, firstBook: entry.bookLearner && !row.introduced_at && !practice })
+  answerUndoStack.push({ before: row, logId: Number(logId), practice, firstBook: entry.bookLearner && !seen && !practice })
   if (answerUndoStack.length > ANSWER_UNDO_LIMIT) answerUndoStack.shift()
   return getEntryById(entryId)?.review ?? null
 }
@@ -646,14 +658,14 @@ export function answerBook(word: BookWord, rating: Rating, mastered: boolean, da
     if (mastered) return setMastered(id, true)
     db.prepare('UPDATE entries SET book_learner = 1 WHERE id = ?').run(id)
     ensureReviewState(id)
-    answer(id, rating, 'recall')
+    if (!answer(id, rating, 'recall', false, dailyNew)) throw new Error('词书卡状态已更改')
     return getEntryById(id)
   })()
 }
 
 function introducedToday(): number {
-  return db.prepare('SELECT count(*) FROM review_state WHERE introduced_at >= ?').pluck()
-    .get(localDayStartIso(localDateStr(new Date()))) as number
+  return db.prepare('SELECT count(*) FROM review_state WHERE introduced_at >= ? AND introduced_at < ?').pluck()
+    .get(...todayRange()) as number
 }
 
 // 同一模式下连续两次答对后移出错词本；按近 30 天出错次数、最近一次错误排序。
@@ -747,21 +759,18 @@ export function getReviewStats(): ReviewStats {
     (r) => r.reps > 0 || r.lapses > 0 || r.introduced_at != null
   ).length
 
-  const newToday = reviewRows.filter(
-    (r) => r.introduced_at && isSameLocalDay(r.introduced_at, Date.now())
-  ).length
+  const newToday = introducedToday()
 
   const { reviewedToday, practiceToday } = db.prepare(`SELECT
     COUNT(DISTINCT entry_id) FILTER (WHERE practice = 0) AS reviewedToday,
     COUNT(*) FILTER (WHERE practice = 1) AS practiceToday
-    FROM review_logs WHERE reviewed_at >= ?`)
-    .get(localDayStartIso(localDateStr(new Date()))) as { reviewedToday: number; practiceToday: number }
+    FROM review_logs WHERE reviewed_at >= ? AND reviewed_at < ?`)
+    .get(...todayRange()) as { reviewedToday: number; practiceToday: number }
 
+  // FSRS 第一次作答就会增加 reps，分钟级间隔不能算进 1 至 20 天。
   const mastered = reviewRows.filter((r) => r.reps > 0 && r.interval_days >= 21).length
-
-  // 掌握度分布：已掌握(≥21天) / 巩固中(1~20天) / 刚学(已引入未毕业)
-  const learningCount = reviewRows.filter((r) => r.reps > 0 && r.interval_days < 21).length
-  const freshCount = reviewRows.filter((r) => r.reps === 0 && r.introduced_at != null).length
+  const learningCount = reviewRows.filter((r) => r.reps > 0 && r.interval_days >= 1 && r.interval_days < 21).length
+  const freshCount = learned - mastered - learningCount
 
   // 近一年答题记录：热力图（52 周）与近 30 天柱状图共用一份数据
   const since = new Date()
@@ -873,8 +882,4 @@ function localDateStr(input: string | number | Date): string {
   const m = String(d.getMonth() + 1).padStart(2, '0')
   const day = String(d.getDate()).padStart(2, '0')
   return `${d.getFullYear()}-${m}-${day}`
-}
-
-function isSameLocalDay(iso: string, timeMs: number): boolean {
-  return localDateStr(iso) === localDateStr(new Date(timeMs))
 }

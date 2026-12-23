@@ -220,10 +220,10 @@ export function registerIpc(): void {
   ipcMain.handle(CH.REVIEW_PRACTICE_QUEUE, (_e, mode: ReviewMode, errorsOnly?: boolean) => getPracticeQueue(mode, errorsOnly))
   ipcMain.handle(
     CH.REVIEW_ANSWER,
-    (_e, entryId: number, rating: Rating, mode: ReviewMode, practice: boolean) => {
-      const result = answer(entryId, rating, mode, practice)
+    (_e, entryId: number, rating: Rating, mode: ReviewMode, practice: boolean, expectedText: string) => {
+      const result = answer(entryId, rating, mode, practice, getSettings().dailyNew, expectedText)
       // 学习状态变化影响生词本的状态筛选与徽标
-      broadcast(CH.ENTRIES_CHANGED)
+      if (result) broadcast(CH.ENTRIES_CHANGED)
       return result
     }
   )

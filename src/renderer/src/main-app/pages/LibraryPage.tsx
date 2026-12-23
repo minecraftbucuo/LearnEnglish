@@ -173,7 +173,9 @@ export function LibraryPage({
           {entries.length === 0 && <p className="p-8 text-center text-sm text-zinc-500">{filtered || query ? '没有匹配的词条' : '暂无查询记录'}</p>}
           {entries.map((e) => {
             const meaning = e.structured?.definitionZh || e.structured?.translation || e.structured?.equivalents?.[0]?.en
-            const state = e.mastered ? '熟记' : e.suspended ? '暂停' : !(e.isStarred || e.bookLearner) ? '' : !e.review?.introducedAt ? '未学' : new Date(e.review.dueAt).getTime() <= Date.now() ? '待复习' : '已学'
+            const seen = e.review && (e.review.introducedAt || e.review.reps || e.review.lapses)
+            const state = e.mastered ? '熟记' : e.suspended ? '暂停' : !(e.isStarred || e.bookLearner) ? '' :
+              !seen ? '未学' : new Date(e.review!.dueAt).getTime() <= Date.now() ? '待复习' : '已学'
             return (
               <div key={e.id} className={`flex w-full items-center gap-2 border-b border-zinc-800 px-4 transition ${
                   selectedId === e.id ? 'bg-teal-500/10' : 'hover:bg-zinc-800/50'}`}>

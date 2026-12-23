@@ -66,7 +66,8 @@ const api: Api = {
   bookCreate: (title, text) => ipcRenderer.invoke(CH.BOOK_CREATE, title, text),
   bookExport: (id) => ipcRenderer.invoke(CH.BOOK_EXPORT, id),
   bookAnswer: (id, word, rating, mastered) => ipcRenderer.invoke(CH.BOOK_ANSWER, id, word, rating, mastered),
-  reviewAnswer: (entryId, rating, mode, practice) => ipcRenderer.invoke(CH.REVIEW_ANSWER, entryId, rating, mode, practice),
+  reviewAnswer: (entryId, rating, mode, practice, expectedText) =>
+    ipcRenderer.invoke(CH.REVIEW_ANSWER, entryId, rating, mode, practice, expectedText),
   reviewUndo: (entryId) => ipcRenderer.invoke(CH.REVIEW_UNDO, entryId),
   reviewStats: () => ipcRenderer.invoke(CH.REVIEW_STATS),
 
