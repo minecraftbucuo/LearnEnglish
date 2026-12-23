@@ -31,6 +31,7 @@ import {
   getOverlayWindow,
   getPopupWindow,
   hideOverlay,
+  popupSend,
   showOverlay,
   showPopupNearCursor
 } from './windows'
@@ -87,10 +88,6 @@ function contextGuide(word: string, context: string): string {
 请结合上下文解释这个词/短语在句中的含义：它在句子里具体是什么意思、什么词性、与句中哪些词搭配，整句如何理解它；可以顺带对比它最常见的其他含义以帮助区分。无需套用完整的单词卡片结构，直接讲解即可。`
 }
 
-function popupSend(channel: string, payload: unknown): void {
-  getPopupWindow()?.webContents.send(channel, payload)
-}
-
 // ---------- 触发入口 ----------
 
 /** Alt+Q：先抓取选中文本，再弹窗聚焦并查词（避免首次 showInactive 抢焦点导致抓词失败） */
@@ -111,6 +108,10 @@ export async function triggerLookup(): Promise<void> {
     if (selected) {
       if (focused === getPopupWindow()) {
         // 弹窗内查词：追加嵌套卡片，不顶掉当前内容
+        if (selected.length > 200) {
+          startLookup({ text: selected, source: 'selection' })
+          return
+        }
         const nl = createNestedLookup(selected)
         popupSend(CH.LOOKUP_START, {
           ...nl,

@@ -13,6 +13,7 @@ export const CH = {
   ENTRIES_CHANGED: 'entries:changed', // 词条有增删改（查询落库/划重点/手动操作），生词本等订阅刷新
 
   // 渲染进程 -> 主进程 invoke
+  POPUP_READY: 'popup:ready',
   AI_START: 'ai:start',
   AI_NESTED_LOOKUP: 'ai:nestedLookup', // 弹窗内双击单词：创建嵌套查询会话
   AI_LOOKUP_UPDATE_TEXT: 'ai:lookupUpdateText', // 弹窗标题修正查询文本

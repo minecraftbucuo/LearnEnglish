@@ -261,6 +261,7 @@ export default function App(): React.JSX.Element {
         }
       })
     ]
+    window.api.popupReady()
     return () => offs.forEach((f) => f())
   }, [])
 
@@ -292,12 +293,12 @@ export default function App(): React.JSX.Element {
         })
       } else if (e.ctrlKey && (e.key === 's' || e.key === 'S')) {
         e.preventDefault()
-        if (!e.repeat && !e.isComposing && document.querySelector('h1')) void star()
+        if (!e.repeat && !e.isComposing && session?.text) void star()
       }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [])
+  }, [session?.text])
 
   async function star(id = lookupIdRef.current): Promise<void> {
     if (!id) return

@@ -45,7 +45,7 @@ const chatStreams = new Map<
 >()
 import { registerShortcuts } from './shortcuts'
 import { rebuildTrayMenu } from './tray'
-import { broadcast, hidePopup, showMainWindow } from './windows'
+import { broadcast, hidePopup, markPopupReady, showMainWindow } from './windows'
 import {
   abortAi,
   abortRelookup,
@@ -78,6 +78,7 @@ export function registerIpc(): void {
   })
   app.once('will-quit', () => { stopSpeechWorker(); disk.close() })
   // ---- AI 查询 ----
+  ipcMain.on(CH.POPUP_READY, (event) => markPopupReady(event.sender))
   ipcMain.handle(CH.AI_START, (_e, lookupId: string, force?: boolean) => runAi(lookupId, force))
   ipcMain.handle(CH.AI_FOLLOWUP, (_e, lookupId: string, question: string) =>
     followUp(lookupId, question)

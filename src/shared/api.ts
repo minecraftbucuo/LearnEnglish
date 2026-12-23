@@ -105,6 +105,7 @@ export interface Api {
   onEntriesChanged(cb: (change?: { stars?: Record<string, boolean>; chatEntryId?: number }) => void): Unsubscribe
 
   // ---- AI 查询 ----
+  popupReady(): void
   aiStart(lookupId: string, force?: boolean): Promise<void>
   nestedLookup(text: string, context?: string): Promise<NestedLookupResult>
   /** 词条重名时保留两侧记录，不做隐式合并。 */

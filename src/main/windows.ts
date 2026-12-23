@@ -111,6 +111,18 @@ export function createPopupWindow(): BrowserWindow {
     webPreferences: webPrefs
   })
   popupWindow.setAlwaysOnTop(true, 'screen-saver')
+  popupWindow.on('close', (event) => {
+    if (!quitting) {
+      event.preventDefault()
+      hidePopup()
+    }
+  })
+  popupWindow.webContents.on('did-start-loading', () => { popupReady = false })
+  popupWindow.on('closed', () => {
+    popupWindow = null
+    popupReady = false
+    pendingPopup.length = 0
+  })
   // 尺寸记忆：防抖保存，重启后沿用
   let resizeTimer: NodeJS.Timeout | null = null
   popupWindow.on('resize', () => {
@@ -168,6 +180,24 @@ export function restorePopup(): void {
 
 export function getPopupWindow(): BrowserWindow | null {
   return popupWindow && !popupWindow.isDestroyed() ? popupWindow : null
+}
+
+// 冷启动和窗口重建时 React 可能尚未订阅 IPC。只暂存最后一次查词及其抓取结果。
+let popupReady = false
+const pendingPopup: { channel: string; payload: unknown }[] = []
+
+export function popupSend(channel: string, payload: unknown): void {
+  if (popupReady) getPopupWindow()?.webContents.send(channel, payload)
+  else if (channel === CH.LOOKUP_START || channel === CH.LOOKUP_FAILED) {
+    if (channel === CH.LOOKUP_START) pendingPopup.length = 0
+    pendingPopup.push({ channel, payload })
+  }
+}
+
+export function markPopupReady(sender: Electron.WebContents): void {
+  if (sender !== getPopupWindow()?.webContents) return
+  popupReady = true
+  for (const { channel, payload } of pendingPopup.splice(0)) sender.send(channel, payload)
 }
 
 // ---------- 截图覆盖层 ----------

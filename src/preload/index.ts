@@ -23,6 +23,7 @@ const api: Api = {
   onSettingsChanged: (cb) => subscribe(CH.SETTINGS_CHANGED, cb as never),
   onEntriesChanged: (cb) => subscribe(CH.ENTRIES_CHANGED, cb as never),
 
+  popupReady: () => ipcRenderer.send(CH.POPUP_READY),
   aiStart: (lookupId, force = false) => ipcRenderer.invoke(CH.AI_START, lookupId, force),
   nestedLookup: (text, context) => ipcRenderer.invoke(CH.AI_NESTED_LOOKUP, text, context),
   updateLookupText: (lookupId, text) => ipcRenderer.invoke(CH.AI_LOOKUP_UPDATE_TEXT, lookupId, text),

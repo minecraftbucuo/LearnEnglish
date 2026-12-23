@@ -604,7 +604,6 @@ function ReviewSession({
                         if (e.nativeEvent.isComposing) return
                         if (e.key === 'Enter') submitSpelling()
                         if (e.key === 'Escape') giveUp()
-                        e.stopPropagation()
                       }}
                       placeholder="输入英文后回车"
                       className={`exam-text h-12 min-w-0 flex-1 rounded-lg border bg-zinc-800 px-3 text-center text-[22px] text-zinc-100 outline-none transition ${
