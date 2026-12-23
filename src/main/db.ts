@@ -297,6 +297,21 @@ export function findEntryByText(text: string): Entry | null {
   return r ? rowToEntry(r) : null
 }
 
+/** 只在补义时复用大小写变体，原来的查词缓存仍按原文匹配。 */
+export function personalDefinitions(): (word: string) => BookWord | undefined {
+  const query = db.prepare(`SELECT structured FROM entries WHERE text = ? COLLATE NOCASE
+    AND structured IS NOT NULL ORDER BY text = ? DESC, updated_at DESC`).pluck()
+  return (word) => {
+    for (const data of query.iterate(word, word) as Iterable<string>) {
+      let saved: StructuredData
+      try { saved = JSON.parse(data) } catch { continue }
+      const meaning = saved?.definitionZh || saved?.translation
+      if (meaning) return { word, meaning, phonetic: saved.phonetic, credited: saved.bookCredit }
+    }
+    return undefined
+  }
+}
+
 /** 是否存在与 text 相同文本的其他词条（修正文本前提示用户） */
 export function findTextDuplicate(text: string, excludeId: number): Entry | null {
   const t = text.trim()
@@ -553,8 +568,8 @@ function toCard(row: EntryRow & ReviewRow, isNew: boolean, now?: Date): ReviewCa
 
 function definition(word: BookWord, saved?: StructuredData | null): StructuredData {
   if (saved?.definitionZh || saved?.translation) return saved
-  return { type: 'word', definitionZh: word.meaning, phonetic: word.phonetic,
-    examples: word.example ? [word.example] : undefined, bookCredit: word.credited, ...saved }
+  return { type: 'word', ...saved, definitionZh: word.meaning, phonetic: saved?.phonetic || word.phonetic,
+    examples: saved?.examples?.length ? saved.examples : word.example ? [word.example] : undefined, bookCredit: word.credited }
 }
 
 export function saveBookMeaning(id: number, word: BookWord): void {
@@ -677,15 +692,15 @@ export function getReviewQueue(dailyNew: number, book?: WordBook): ReviewQueue {
   const errors = mistakes()
   return {
     due: due.map((r) => toCard(r, false, now)), dueCount: counts.dueCount, nextDue: counts.nextDue,
-    newCards, newRemaining: personal + bookNew, bookTitle: book?.title, bookNew,
+    newCards, dailyNew, newRemaining: personal + bookNew, bookTitle: book?.title, bookNew,
     mistakes: { recall: errors.recall.length, spelling: errors.spelling.length, dictation: errors.dictation.length }
   }
 }
 
 export function getPracticeQueue(mode: ReviewMode = 'recall', errorsOnly = false): ReviewCard[] {
   // 先只打乱 id，避免把全部长篇讲解带进排序和 IPC；筛选后再截取一轮。
-  const candidates = errorsOnly ? mistakes()[mode].map((id) => ({ id })) : db.prepare(`SELECT e.id, e.text ${ACTIVE_CARDS} AND ${SEEN}
-    ${mode === 'recall' ? '' : "AND e.type = 'word'"} ORDER BY RANDOM()`).iterate() as Iterable<{ id: number; text: string }>
+  const candidates = errorsOnly ? mistakes()[mode].map((id) => ({ id })) : db.prepare(`SELECT e.id ${ACTIVE_CARDS} AND ${SEEN}
+    ${mode === 'recall' ? '' : "AND e.type = 'word'"} ORDER BY RANDOM()`).iterate() as Iterable<{ id: number }>
   const select = db.prepare(`SELECT e.*, r.* ${ACTIVE_CARDS} AND e.id = ?`)
   const result: ReviewCard[] = []
   for (const { id } of candidates) {

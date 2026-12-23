@@ -90,6 +90,7 @@ export interface EntryChat {
 }
 
 export interface ReviewQueue {
+  dailyNew: number
   bookTitle?: string
   bookNew: number
   mistakes: Record<ReviewMode, number>

@@ -35,7 +35,6 @@ export function BooksPage({ onStudy }: { onStudy: () => void }): React.JSX.Eleme
       setSettings(prefs)
       setList(data.books)
       setTransfer(data.transfer)
-      setError('')
     } catch (err) { setError(message(err)) }
   }
 
@@ -54,6 +53,7 @@ export function BooksPage({ onStudy }: { onStudy: () => void }): React.JSX.Eleme
   async function run(key: string, fn: () => Promise<unknown>): Promise<void> {
     if (busy) return
     setBusy(key)
+    setError('')
     try { await fn(); await refresh() } catch (err) {
       if (mounted.current) setError(message(err))
       else await window.api.alert('词书操作失败', message(err))
@@ -155,7 +155,8 @@ export function BooksPage({ onStudy }: { onStudy: () => void }): React.JSX.Eleme
           <button className="tool" type="submit" title="查词" disabled={!query.trim()}><Search/></button>
         </form>
         <div className="flex items-center gap-2 text-xs text-zinc-500">查词模式
-          {settings && <Choice label="查词模式" value={settings.lookupMode} options={modes} className="w-48"
+          {settings && <Choice label="查词模式" value={settings.lookupMode} options={settings.providers.length ? modes :
+            modes.map((m) => m.value === 'online' ? { ...m, label: '自动 AI（未配置）' } : m)} className="w-48"
             onChange={(lookupMode) => void run('mode', () => window.api.settingsSet({ lookupMode }))} />}
         </div>
       </div>

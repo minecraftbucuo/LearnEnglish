@@ -68,6 +68,22 @@ test('个人词表预览查重补义、保留引号和逗号，导出防表格�
   assert.throws(() => previewImport('123'.repeat(400000), () => undefined))
 })
 
+test('空间不足时不发起下载、不覆盖旧文件；可选目录异常不阻止启动', async (t) => {
+  const dir = fixture(t)
+  await new Books(dir).install('starter')
+  const full = new Books(dir, undefined, () => ({ bavail: 0, bsize: 4096 }))
+  const fetcher = t.mock.fn(async () => new Response(''))
+  await assert.rejects(full.install('ceelog', fetcher), /空间不足/)
+  await assert.rejects(full.install('starter'), /空间不足/)
+  assert.equal(fetcher.mock.callCount(), 0)
+  assert.equal(new Books(dir).get('starter')?.words.length, 50)
+  const blocked = fixture(t)
+  writeFileSync(join(blocked, 'packs'), 'keep')
+  const broken = new Books(blocked)
+  await assert.rejects(broken.install('starter'), /词书目录异常/)
+  assert.equal(broken.get('starter'), undefined)
+})
+
 test('仅保留可识别的释义段，跳过重复和未知格式', () => {
   const row = JSON.stringify({ word: 'apple', content: '### 分析词义\nApple 指苹果。\n### 例句\n示例' })
   assert.deepEqual(extractWords(Buffer.from(row + '\n' + row + '\n{"word":"test","content":"?"}')),

@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { answer, answerBook, bookHistory, bookProgress, getEntryById, getPracticeQueue, getReviewQueue, getReviewStats, initDb,
+import { answer, answerBook, bookHistory, bookProgress, getEntryById, getPracticeQueue, getReviewQueue, getReviewStats, initDb, personalDefinitions,
   listEntries, saveStructured, setMastered, setStarred, setSuspended, undoAnswer, upsertLookup } from '../src/main/db'
 
 function add(text: string) {
@@ -46,6 +46,8 @@ test('复用历史词条，保护原句、释义、笔记、缓存与时间戳',
   t.after(() => db.close())
   const prev = upsertLookup({ text: 'Test', type: 'word', source: 'selection', context: 'A test.' })
   saveStructured(prev.id, { definitionZh: '测验' }, '已有讲解')
+  assert.equal(personalDefinitions()('test')?.meaning, '测验')
+  assert.equal(personalDefinitions()('TEST')?.meaning, '测验')
   db.prepare("UPDATE entries SET note='我的笔记', updated_at='2025' WHERE id=?").run(prev.id)
   const saved = answerBook(book.words[1], 3, false, 1)!
   assert.equal(saved.id, prev.id)

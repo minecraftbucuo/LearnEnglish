@@ -1,10 +1,10 @@
-import { app, dialog, ipcMain, net } from 'electron'
+import { app, dialog, ipcMain, session } from 'electron'
 import { writeFile } from 'node:fs/promises'
 import { CH } from '@shared/channels'
 import type { Rating } from '@shared/types'
 import { Books } from './books'
 import { exportCsv, previewImport } from './book-data'
-import { answerBook, bookHistory, bookProgress, findEntryByText } from './db'
+import { answerBook, bookHistory, bookProgress, personalDefinitions } from './db'
 import { getSettings, setSettings } from './settings'
 import { broadcast } from './windows'
 
@@ -12,12 +12,9 @@ export let books: Books
 
 function preview(text: string) {
   const active = getSettings().activeBook
-  return previewImport(text, (word) => {
-    const saved = findEntryByText(word)?.structured
-    const meaning = saved?.definitionZh || saved?.translation
-    if (meaning) return { word, meaning, phonetic: saved?.phonetic, credited: saved?.bookCredit }
-    return books.lookup(word, active).find((w) => w.word.toLowerCase() === word)
-  })
+  const saved = personalDefinitions()
+  return previewImport(text, (word) => saved(word) ?? books.lookup(word, active)
+    .find((w) => w.word.toLowerCase() === word.toLowerCase()))
 }
 
 export function registerBooks(dataDir: string): void {
@@ -32,7 +29,8 @@ export function registerBooks(dataDir: string): void {
   })
   ipcMain.handle(CH.BOOK_WORDS, (_e, id: string) => books.get(id)?.words ?? [])
   ipcMain.handle(CH.BOOK_INSTALL, async (_e, id: string) => {
-    const ok = await books.install(id, (url, init) => net.fetch(String(url), init))
+    // 不复用默认会话的 Cookie 和磁盘网络缓存。
+    const ok = await books.install(id, (url, init) => session.fromPartition('book-download', { cache: false }).fetch(String(url), init))
     if (ok) broadcast(CH.STORAGE_CHANGED)
     return ok
   })

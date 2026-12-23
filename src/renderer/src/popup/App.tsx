@@ -59,7 +59,11 @@ function applyFinalMarkdown(bubbles: Bubble[], markdown: string): Bubble[] {
   return markdown ? [...bubbles, { role: 'assistant', content: markdown }] : bubbles
 }
 
-function LocalResults({ text, matches = [], ask }: { text: string; matches?: LocalMatch[]; ask?: () => void }): React.JSX.Element {
+function LocalResults({ text, matches = [], ask, save }: {
+  text: string; matches?: LocalMatch[]; ask?: () => void; save?: (meaning: string) => Promise<void>
+}): React.JSX.Element {
+  const [meaning, setMeaning] = useState('')
+  const [busy, setBusy] = useState(false)
   return <div className="space-y-3 text-sm">
     {matches.map((match, i) => <div key={i} className="space-y-1.5 border-l-2 border-teal-500/50 pl-3">
       <div className="flex flex-wrap items-baseline gap-2">
@@ -74,6 +78,17 @@ function LocalResults({ text, matches = [], ask }: { text: string; matches?: Loc
       </div>}
     </div>)}
     {!matches.length && <p className="text-zinc-400">本地未收录此词条</p>}
+    {!matches.length && save && <form className="flex gap-2" onSubmit={async (e) => {
+      e.preventDefault()
+      if (!meaning.trim() || busy) return
+      setBusy(true)
+      try { await save(meaning.trim()) } catch (err) { await window.api.alert('保存失败', String(err)) }
+      finally { setBusy(false) }
+    }}>
+      <input className="min-w-0 flex-1 rounded-md border border-zinc-700 bg-zinc-900 px-2 outline-none focus:border-teal-500"
+        placeholder="手填释义" aria-label="手填释义" maxLength={500} value={meaning} onChange={(e) => setMeaning(e.target.value)} />
+      <button className="rounded-md bg-teal-700 px-3 py-2 text-xs text-white disabled:opacity-50" disabled={!meaning.trim() || busy}>保存到重点</button>
+    </form>}
     <div className="flex gap-4 text-xs text-teal-300">
       {ask && <button onClick={ask}>请求 AI 讲解</button>}
       {!matches.length && <button onClick={() => void window.api.openMain('books')}>管理离线词书</button>}
@@ -509,7 +524,15 @@ export default function App(): React.JSX.Element {
         {manualMode && !error && <Empty text="手动查询" />}
 
         {session?.text && !manualMode && (!!session.matches?.length || (!hasAnswer && !streaming)) &&
-          <LocalResults text={session.text} matches={session.matches}
+          <LocalResults key={session.lookupId} text={session.text} matches={session.matches}
+            save={!hasAnswer && !streaming ? async (meaning) => {
+              const saved = await window.api.starCurrent(session.lookupId, meaning)
+              if (lookupIdRef.current !== session.lookupId) return
+              if (!saved.starred) throw new Error('查询已过期，请重新查询。')
+              setStarred(true)
+              setSession({ ...session, entryId: saved.entryId, isStarred: true,
+                matches: [{ word: session.text, source: '生词本', meaning }] })
+            } : undefined}
             ask={!session.noProvider && !streaming && !hasAnswer ? () => void regenerate() : undefined} />}
 
         {/* 时间线：对话气泡与嵌套查询卡片按发生顺序混排 */}

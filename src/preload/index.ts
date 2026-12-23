@@ -28,7 +28,7 @@ const api: Api = {
   updateLookupText: (lookupId, text) => ipcRenderer.invoke(CH.AI_LOOKUP_UPDATE_TEXT, lookupId, text),
   aiFollowup: (lookupId, question) => ipcRenderer.invoke(CH.AI_FOLLOWUP, lookupId, question),
   aiAbort: (lookupId) => ipcRenderer.invoke(CH.AI_ABORT, lookupId),
-  starCurrent: (lookupId) => ipcRenderer.invoke(CH.STAR_CURRENT, lookupId),
+  starCurrent: (lookupId, meaning) => ipcRenderer.invoke(CH.STAR_CURRENT, lookupId, meaning),
 
   entriesList: (filter) => ipcRenderer.invoke(CH.ENTRIES_LIST, filter),
   entryGet: (id) => ipcRenderer.invoke(CH.ENTRY_GET, id),

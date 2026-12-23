@@ -453,7 +453,7 @@ export function abortAi(lookupId: string): void {
 
 /** 弹窗内划重点/取消重点（toggle） */
 export function starCurrent(
-  lookupId: string
+  lookupId: string, meaning?: string
 ): { starred: boolean; entryId: number | null } {
   const session = sessions.get(lookupId)
   if (!session) return { starred: false, entryId: null }
@@ -468,8 +468,11 @@ export function starCurrent(
     })
     session.entryId = entry.id
   }
-  // toggle：已划重点则取消，否则划入
-  const next = !session.isStarred
+  const manual = meaning?.trim()
+  if (manual && manual.length <= 500 && !session.matches.length) {
+    session.matches.push({ word: text, meaning: manual, source: '生词本' })
+  }
+  const next = !!manual || !entry.isStarred
   if (next && session.matches.length) {
     const match = session.matches[0]
     const original = match.word.toLowerCase() === text.toLowerCase()
@@ -518,7 +521,7 @@ export function updateLookupText(
       : 'sentence'
   if (session.entryId) {
     updateEntryText(session.entryId, t)
-  } else {
+  } else if (session.streaming || session.cachedMarkdown) {
     // 讲解还没落库：按修正文本直接建/命中词条
     session.entryId = upsertLookup({
       text: t,

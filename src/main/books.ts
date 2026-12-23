@@ -24,7 +24,7 @@ const local: BookInfo = {
 const validFile = /^(starter|ceelog|personal-[a-f0-9-]{36})\.json(\.tmp)?$/
 
 export async function downloadWords(fetcher: typeof fetch, signal: AbortSignal, update: (n: number) => void): Promise<Buffer> {
-  const response = await fetcher(downloadUrl, { signal, redirect: 'error', credentials: 'omit' })
+  const response = await fetcher(downloadUrl, { signal, redirect: 'error', credentials: 'omit', cache: 'no-store' })
   if (!response.ok || !response.body) throw new Error('无法下载词书：' + response.status)
   const data = Buffer.alloc(remote.download)
   let total = 0
@@ -77,11 +77,19 @@ export class Books {
   private controller?: AbortController
   transfer: BookTransfer | null = null
 
-  constructor(dataDir: string, private notify: (status: BookTransfer | null) => void = () => {}) {
+  constructor(dataDir: string, private notify: (status: BookTransfer | null) => void = () => {},
+    private diskSpace: (dir: string) => { bavail: number; bsize: number } = statfsSync) {
     this.dir = join(dataDir, 'packs')
     if (!existsSync(this.dir)) return
-    this.checkDir()
-    for (const file of readdirSync(this.dir, { withFileTypes: true })) {
+    let files
+    try {
+      this.checkDir()
+      files = readdirSync(this.dir, { withFileTypes: true })
+    } catch {
+      // 可选资源不可用时仍需正常打开个人词库。
+      return
+    }
+    for (const file of files) {
       const match = validFile.exec(file.name)
       if (!file.isFile() || !match) continue
       const path = join(this.dir, file.name)
@@ -90,8 +98,9 @@ export class Books {
         continue
       }
       const id = match[1]
-      const bytes = lstatSync(path).size
+      let bytes = 0
       try {
+        bytes = lstatSync(path).size
         if (bytes > 20 * 1024 * 1024) throw new Error('文件过大')
         this.index(decode(id, readFileSync(path)))
       } catch {
@@ -135,9 +144,9 @@ export class Books {
   }
 
   private reserve(bytes: number): void {
-    mkdirSync(this.dir, { recursive: true })
+    if (!existsSync(this.dir)) mkdirSync(this.dir, { recursive: true })
     this.checkDir()
-    const { bavail, bsize } = statfsSync(this.dir)
+    const { bavail, bsize } = this.diskSpace(this.dir)
     if (bavail * bsize < bytes) throw new Error('磁盘空间不足')
   }
 
@@ -158,6 +167,8 @@ export class Books {
 
   create(title: string, words: BookWord[]): string {
     title = title.trim()
+    if (!title || title.length > 40 || !words.length) throw new Error('请填写词书名称和有效词条')
+    if (words.some((w) => w.meaning.length > 500 || (w.phonetic?.length ?? 0) > 100)) throw new Error('词表中的释义或音标过长')
     if (this.list().some((b) => b.title === title)) throw new Error('已有同名词书')
     const id = 'personal-' + randomUUID()
     this.store(id, Buffer.from(JSON.stringify({ title, words, version: new Date().toISOString().slice(0, 10) })))

@@ -111,7 +111,7 @@ export interface Api {
   updateLookupText(lookupId: string, text: string): Promise<{ ok: boolean; entryId: number | null; message?: string }>
   aiFollowup(lookupId: string, question: string): Promise<void>
   aiAbort(lookupId: string): Promise<void>
-  starCurrent(lookupId: string): Promise<{ starred: boolean; entryId: number | null }>
+  starCurrent(lookupId: string, meaning?: string): Promise<{ starred: boolean; entryId: number | null }>
 
   // ---- 生词本 ----
   entriesList(filter?: EntriesFilter): Promise<Entry[]>

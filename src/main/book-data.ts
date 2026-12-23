@@ -54,11 +54,11 @@ export function previewImport(text: string, find: (key: string) => BookWord | un
     }
     items.set(key, { word, meaning, phonetic: phonetic || undefined, credited: attribution.includes(origin) || undefined })
   }
-  for (const [key, item] of items) {
+  for (const item of items.values()) {
     if (item.meaning) result.words.push(item)
     else {
-      const local = find(key)
-      if (!local?.meaning) result.missing.push(item.word)
+      const local = find(item.word)
+      if (!local?.meaning || local.meaning.length > 500 || (local.phonetic?.length ?? 0) > 100) result.missing.push(item.word)
       else {
         result.filled++
         result.words.push({ word: item.word, meaning: local.meaning, phonetic: local.phonetic, credited: local.credited })

@@ -91,6 +91,12 @@ export function ReviewPage({
     }
   }, [active, phase, load])
 
+  useEffect(() => window.api.onSettingsChanged((s) => {
+    if (phase === 'session' && queue.slice(idx).some((card) => card.bookId && card.bookId !== s.activeBook)) {
+      setPhase('idle')
+    }
+  }), [queue, phase, idx])
+
   async function start(kind: 'daily' | 'new' | ReviewMode, errorsOnly = false): Promise<void> {
     if (busy.current) return
     busy.current = true
@@ -188,6 +194,7 @@ export function ReviewPage({
 
   if (phase === 'idle' || phase === 'done') {
     const newRemaining = queueInfo?.newRemaining ?? 0
+    const dailyNew = queueInfo?.dailyNew ?? 20
     const due = queueInfo?.dueCount ?? 0
     const learned = stats?.learned ?? 0
     const completed = stats?.reviewedToday ?? 0
@@ -238,6 +245,19 @@ export function ReviewPage({
               </button>
               {newRemaining > 0 && <span>个人重点 {newRemaining - (queueInfo?.bookNew ?? 0)} · 词书新词 {queueInfo?.bookNew ?? 0}</span>}
               {!left && <span>{queueInfo?.nextDue ? '下次复习 · ' + fmtDateTime(queueInfo.nextDue) : '当前没有待学词条'}</span>}
+              <label className="flex items-center gap-2">每日上限
+                <input aria-label="每日新卡上限" type="number" min={0} max={200} key={dailyNew} defaultValue={dailyNew}
+                  className="h-7 w-16 rounded-md border border-zinc-700 bg-zinc-900 px-2 tabular-nums text-zinc-200 outline-none focus:border-teal-500"
+                  onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur() }}
+                  onBlur={async (e) => {
+                    const value = e.currentTarget.value
+                    const next = value ? Math.max(0, Math.min(200, Math.trunc(Number(value)))) : dailyNew
+                    e.currentTarget.value = String(next)
+                    if (next === dailyNew) return
+                    try { await window.api.settingsSet({ dailyNew: next }); await load() }
+                    catch (err) { await window.api.alert('未能保存上限', String(err)) }
+                  }} />
+              </label>
             </div>
           </section>
           <div className="mb-3 mt-6 flex items-center justify-between">
@@ -553,7 +573,7 @@ function ReviewSession({
               ) : <>
               <div className="mt-3 select-text text-center text-xl font-medium text-zinc-100">
                 {s?.pos && <span className="exam-text mr-1.5 italic text-teal-300">{s.pos}</span>}
-                {clozeParts(entry.text, [answerText])?.join('____') ?? answerText}
+                {answerText.replace(new RegExp(entry.text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'ig'), '____')}
               </div>
               <ClozeExample entry={entry} />
               </>}
@@ -650,6 +670,7 @@ function ReviewSession({
                     <EmText text={s.translation} />
                   </div>
                 )}
+                {s.bookCredit && <p className="text-center text-xs text-zinc-500">Ceelog · CC BY-SA 4.0 · AI 释义节选</p>}
                 {entry.context && <p className="exam-text select-text text-lg leading-7 text-zinc-300"><EmText text={entry.context} /></p>}
                 {s.examples && s.examples.length > 0 && (
                   <div className="border-l-2 border-teal-600 px-4 py-1">

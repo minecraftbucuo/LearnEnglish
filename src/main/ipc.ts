@@ -87,7 +87,7 @@ export function registerIpc(): void {
   ipcMain.handle(CH.AI_LOOKUP_UPDATE_TEXT, (_e, lookupId: string, text: string) =>
     updateLookupText(lookupId, text)
   )
-  ipcMain.handle(CH.STAR_CURRENT, (_e, lookupId: string) => starCurrent(lookupId))
+  ipcMain.handle(CH.STAR_CURRENT, (_e, lookupId: string, meaning?: string) => starCurrent(lookupId, meaning))
 
   // ---- 生词本 ----
   ipcMain.handle(CH.ENTRIES_LIST, (_e, filter: EntriesFilter) => listEntries(filter))

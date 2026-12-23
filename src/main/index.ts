@@ -47,7 +47,8 @@ if (!gotLock) {
     ipcMain.handle(CH.UPDATE_ACTION, (_e, action) => updates.action(action))
     if (supported) {
       const check = () => {
-        if (getSettings().autoCheckUpdates && updates.status().phase !== 'available') void updates.action('check')
+        const prefs = getSettings()
+        if (prefs.autoCheckUpdates && prefs.lookupMode !== 'offline' && updates.status().phase !== 'available') void updates.action('check')
       }
       const first = setTimeout(check, 15_000)
       const periodic = setInterval(check, 12 * 60 * 60 * 1000)
