@@ -123,6 +123,19 @@ export default function App(): React.JSX.Element {
 
   useEffect(() => {
     const offs = [
+      window.api.onEntriesChanged((change) => {
+        const stars = change?.stars
+        if (!stars) return
+        const id = lookupIdRef.current
+        if (id && id in stars) setStarred(stars[id])
+        setItems((xs) => xs.map((x) => x.kind === 'nested' && x.card.lookupId in stars
+          ? { ...x, card: { ...x.card, starred: stars[x.card.lookupId] } } : x))
+      }),
+      window.api.onSettingsChanged((s) => {
+        const noProvider = s.lookupMode === 'offline' || !s.providers.length || !s.activeProviderId
+        setSession((current) => current && { ...current, noProvider, manualAI: s.lookupMode !== 'online' })
+        setItems((xs) => xs.map((x) => x.kind === 'nested' ? { ...x, card: { ...x.card, noProvider } } : x))
+      }),
       window.api.onLookupStart((p) => {
         // 嵌套查询（Alt+Q 在弹窗内选词）：追加卡片，不重置当前内容
         if (p.nested) {
@@ -279,19 +292,17 @@ export default function App(): React.JSX.Element {
         })
       } else if (e.ctrlKey && (e.key === 's' || e.key === 'S')) {
         e.preventDefault()
-        void star()
+        if (!e.repeat && !e.isComposing && document.querySelector('h1')) void star()
       }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [])
 
-  async function star(): Promise<void> {
-    const id = lookupIdRef.current
+  async function star(id = lookupIdRef.current): Promise<void> {
     if (!id) return
-    // toggle：划入重点 ⇄ 取消重点
-    const r = await window.api.starCurrent(id)
-    if (id === lookupIdRef.current) setStarred(r.starred)
+    try { await window.api.starCurrent(id) }
+    catch (err) { await window.api.alert('星标未更改', String(err)) }
   }
 
   /** 弹窗内双击单词 → 嵌套查询卡片 */
@@ -443,13 +454,12 @@ export default function App(): React.JSX.Element {
     const t = titleVal.trim()
     if (!id || !t || t === old) return
     const r = await window.api.updateLookupText(id, t)
+    if (id !== lookupIdRef.current) return
     if (!r.ok) {
       await window.api.alert(r.message ?? '保存失败')
       return
     }
-    // 就地更新：标题、首个用户气泡、重点状态（词条可能换成了已有的同文本词条）
-    const fresh = r.entryId != null ? await window.api.entryGet(r.entryId) : null
-    if (session?.manualAI || session?.noProvider) {
+    if (session?.manualAI || session?.noProvider || streaming) {
       await window.api.lookupText(t)
       return
     }
@@ -459,7 +469,6 @@ export default function App(): React.JSX.Element {
         x.kind === 'bubble' && x.role === 'user' && x.content === old ? { ...x, content: t } : x
       )
     )
-    if (fresh) setStarred(fresh.isStarred)
   }
 
   const isZh = !!session && !manualMode && isZhText(session.text)
@@ -586,15 +595,7 @@ export default function App(): React.JSX.Element {
                 {!isZhText(it.card.text) && <button className="tool" title="朗读单词" onClick={() => speak(it.card.text)}><Volume2/></button>}
                 <button
                   title={it.card.starred ? '取消重点' : '划入重点'}
-                  onClick={() => {
-                    void window.api.starCurrent(it.card.lookupId).then((r) => {
-                      setItems((xs) => xs.map((x) =>
-                        x.kind === 'nested' && x.card.lookupId === it.card.lookupId
-                          ? { ...x, card: { ...x.card, starred: r.starred } }
-                          : x
-                      ))
-                    })
-                  }}
+                  onClick={() => void star(it.card.lookupId)}
                   className={`rounded px-1 py-0.5 text-[11px] transition hover:bg-zinc-800 ${
                     it.card.starred ? 'text-amber-400' : 'text-zinc-500'
                   }`}

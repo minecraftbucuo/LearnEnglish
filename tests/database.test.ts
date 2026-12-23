@@ -5,7 +5,21 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import Database from 'better-sqlite3'
 import { addEntryChat, answer, backupDb, deleteEntry, findEntryByText, getEntryById, initDb, listEntryChats,
-  saveStructured, setStarred, updateEntryText, upsertLookup } from '../src/main/db'
+  requireCurrentEntry, saveStructured, setStarred, updateEntryText, upsertLookup } from '../src/main/db'
+
+test('异步回答只允许写回原词条，改名、删除或同名重建后拒绝旧请求', async (t) => {
+  const db = await initDb(':memory:')
+  t.after(() => db.close())
+  const initial = upsertLookup({ text: 'father', type: 'word', source: 'manual' })
+  setStarred(initial.id, true)
+  assert.equal(requireCurrentEntry(initial.id, initial.text).isStarred, true)
+  updateEntryText(initial.id, 'mother')
+  assert.throws(() => requireCurrentEntry(initial.id, initial.text), /已更改/)
+  deleteEntry(initial.id)
+  const next = upsertLookup({ text: initial.text, type: 'word', source: 'manual' })
+  assert.throws(() => requireCurrentEntry(initial.id, initial.text), /已被删除/)
+  assert.equal(requireCurrentEntry(next.id, initial.text).id, next.id)
+})
 
 test('升级旧库时同名截图不阻塞启动，不合并历史或误删其他文件', async (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'le-db-'))

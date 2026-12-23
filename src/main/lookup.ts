@@ -2,7 +2,7 @@
 import { randomUUID } from 'node:crypto'
 import { BrowserWindow, screen } from 'electron'
 import { CH } from '@shared/channels'
-import type { AiDonePayload, EntrySource, EntryType, StructuredData } from '@shared/types'
+import type { AiDonePayload, Entry, EntrySource, EntryType, StructuredData } from '@shared/types'
 import type { NestedLookupResult } from '@shared/api'
 import { getActiveProvider, getSettings, providerUnavailable } from './settings'
 import { books } from './book-ipc'
@@ -19,6 +19,7 @@ import {
   findTextDuplicate,
   getEntryById,
   incrementLookupCount,
+  requireCurrentEntry,
   saveBookMeaning,
   saveStructured,
   setStarred,
@@ -44,12 +45,40 @@ interface LookupSession {
   isStarred: boolean
   messages: ChatMessage[]
   controller: AbortController | null
-  streaming: boolean
+  awaitingStart: boolean
   cachedMarkdown: string | null // 缓存命中的首答讲解：追问时补进历史，避免模型看不到已有的讲解
   context?: string // 句中释义：嵌套查询所在的原句（有值时提示词要求结合上下文讲解）
 }
 
 const sessions = new Map<string, LookupSession>()
+let rootId: string | undefined
+const explanations = new Map<string, AbortController>()
+
+// 弹窗和生词本共用同一份讲解缓存，只有最后一次请求能改写它。
+function beginExplanation(text: string): AbortController {
+  explanations.get(text)?.abort()
+  const controller = new AbortController()
+  explanations.set(text, controller)
+  return controller
+}
+
+function endExplanation(text: string, controller: AbortController): void {
+  if (explanations.get(text) === controller) explanations.delete(text)
+}
+
+// 同一文本可能在主查询和多张嵌套卡同时打开，首次落库后都绑定到同一个 id。
+export function notifyLookupEntry(id: number, entry: Entry | null): void {
+  const stars: Record<string, boolean> = {}
+  for (const s of sessions.values()) {
+    if (s.text === entry?.text && s.entryId === null) s.entryId = id
+    if (s.entryId !== id) continue
+    const current = s.text === entry?.text
+    if (!current) s.controller?.abort()
+    s.isStarred = current && entry.isStarred
+    stars[s.id] = s.isStarred
+  }
+  broadcast(CH.ENTRIES_CHANGED, { stars })
+}
 
 /** 句中释义的系统说明：让模型结合原句解释单词在句中的含义，而非孤立讲词 */
 function contextGuide(word: string, context: string): string {
@@ -103,6 +132,7 @@ export async function triggerLookup(): Promise<void> {
   const preId = randomUUID()
 
   const openManualInput = (): void => {
+    rootId = preId
     showPopupNearCursor(true)
     popupSend(CH.LOOKUP_START, {
       lookupId: preId,
@@ -142,6 +172,7 @@ export async function triggerScreenshot(): Promise<void> {
   if (process.platform !== 'win32') return // Linux 暂不支持截图查询（GDI 抓屏不可移植）
   if (getSettings().lookupMode === 'offline') {
     const lookupId = randomUUID()
+    rootId = lookupId
     showPopupNearCursor(true)
     popupSend(CH.LOOKUP_START, { lookupId, text: '', noProvider: true, capturing: true })
     popupSend(CH.LOOKUP_FAILED, { lookupId, message: '仅离线模式下无法使用截图识别。' })
@@ -169,6 +200,7 @@ export async function confirmScreenshot(rect: {
   hideOverlay()
   await sleep(90) // 等覆盖层从屏幕上消失，避免把自己截进去
   const preId = randomUUID()
+  rootId = preId
   const settings = getSettings()
   showPopupNearCursor(false)
   popupSend(CH.LOOKUP_START, {
@@ -181,6 +213,7 @@ export async function confirmScreenshot(rect: {
     const cap = captureRegionByHwnd(overlay.getNativeWindowHandle(), overlayScaleFactor, rect)
 
     const text = await transcribeImage(cap.dataUrl)
+    if (rootId !== preId) return
     if (!text) {
       popupSend(CH.LOOKUP_FAILED, { lookupId: preId })
       return
@@ -255,13 +288,13 @@ function createSession(p: {
     isStarred: existing?.isStarred ?? false,
     messages: [],
     controller: null,
-    streaming: false,
+    awaitingStart: false,
     cachedMarkdown: existing?.markdown ?? null
   }
   sessions.set(session.id, session)
   // 会话数量上限，防泄漏
   if (sessions.size > 30) {
-    const oldest = sessions.keys().next().value
+    const oldest = [...sessions.keys()].find((id) => id !== rootId)
     if (oldest) {
       sessions.get(oldest)?.controller?.abort()
       sessions.delete(oldest)
@@ -274,7 +307,17 @@ function startLookup(p: {
   text: string
   source: EntrySource
 }): void {
+  const current = rootId && sessions.get(rootId)
+  // 覆盖从发出 LOOKUP_START 到渲染层调用 AI_START 的空档。
+  if (current && current.text === p.text && getPopupWindow() && getSettings().lookupMode === 'online' &&
+      (current.awaitingStart || (current.controller && !current.controller.signal.aborted &&
+        explanations.get(p.text) === current.controller))) {
+    showPopupNearCursor()
+    return
+  }
   const { session, existing, noProvider, manualAI } = createSession(p)
+  rootId = session.id
+  session.awaitingStart = !noProvider && !manualAI && !existing?.markdown
   showPopupNearCursor()
   popupSend(CH.LOOKUP_START, {
     lookupId: session.id,
@@ -313,9 +356,14 @@ export function createNestedLookup(
 }
 
 /** 开始/重查：构建消息并流式请求。force=true 时丢弃历史重新生成（弹窗「重新生成」按钮） */
-export async function runAi(lookupId: string, force = false): Promise<void> {
+export async function runAi(lookupId: string, force = false, question?: string): Promise<void> {
   const session = sessions.get(lookupId)
-  if (!session) return
+  if (!session) {
+    popupSend(CH.AI_ERROR, { lookupId, message: '查询已过期，请重新查询。' })
+    return
+  }
+  session.awaitingStart = false
+  if (session.controller) return
   const provider = getActiveProvider()
   if (!provider) {
     popupSend(CH.AI_ERROR, { lookupId, message: providerUnavailable() })
@@ -323,39 +371,40 @@ export async function runAi(lookupId: string, force = false): Promise<void> {
   }
   const settings = getSettings()
   const kind = session.kind
-  const hasAnswer = session.messages.some((m) => m.role === 'assistant')
-
-  if (!force && (hasAnswer || session.cachedMarkdown)) {
+  const text = session.text
+  let messages: ChatMessage[]
+  if (question) {
     const history = session.messages.filter((m) => m.role !== 'system')
-    if (!hasAnswer && session.cachedMarkdown) {
+    if (!history.length && session.cachedMarkdown) {
       history.unshift({ role: 'user', content: session.text }, { role: 'assistant', content: session.cachedMarkdown })
     }
-    session.messages = [
+    if (!history.length) {
+      popupSend(CH.AI_ERROR, { lookupId, message: '请先生成完整讲解。' })
+      return
+    }
+    messages = [
       { role: 'system', content: buildFollowupSystem(kind, session.text, settings.promptCards, session.context) },
-      ...history
+      ...history, { role: 'user', content: question }
     ]
   } else {
-    session.messages = buildLookupMessages(kind, session.text, settings.promptCards)
+    messages = buildLookupMessages(kind, session.text, settings.promptCards)
     if (session.context) {
-      session.messages.splice(1, 0, { role: 'system', content: contextGuide(session.text, session.context) })
+      messages.splice(1, 0, { role: 'system', content: contextGuide(session.text, session.context) })
     }
   }
 
   const model = provider.chatModel
-  session.controller = new AbortController()
-  session.streaming = true
-  // 首次回答（非追问）才写入缓存；判定依据是会话里是否已有 assistant 回答，
-  // 而不是消息条数（句中释义会多带一条 context 系统消息，按条数会把首答误判成追问）
-  const isInitial = force || !session.messages.some((m) => m.role === 'assistant')
+  const controller = session.controller = question || session.context ? new AbortController() : beginExplanation(text)
   let full = ''
   const t0 = Date.now()
   let firstChunk = 0
   try {
+    if (session.entryId !== null) requireCurrentEntry(session.entryId, text)
     for await (const delta of streamChat({
       provider,
       model,
-      messages: session.messages,
-      signal: session.controller.signal
+      messages,
+      signal: controller.signal
     })) {
       if (!firstChunk) {
         firstChunk = Date.now()
@@ -364,71 +413,52 @@ export async function runAi(lookupId: string, force = false): Promise<void> {
       full += delta
       popupSend(CH.AI_CHUNK, { lookupId, delta })
     }
+    controller.signal.throwIfAborted()
+    if (text !== session.text) throw new Error('词条内容已更改，请重新查询。')
+    const { markdown, data } = extractAiData(full)
+    if (!markdown) throw new Error('模型未返回正文')
+    finishStream(session, markdown, question ? null : sanitizeStructured(data), force, question)
+    // 只有成功的轮次才成为下一次追问的上下文。
+    session.messages = [...messages, { role: 'assistant', content: markdown }]
   } catch (err) {
-    session.streaming = false
     popupSend(CH.AI_ERROR, {
       lookupId,
-      message: session.controller.signal.aborted ? '已取消' : err instanceof Error ? err.message : String(err)
+      message: controller.signal.aborted ? '已取消' : err instanceof Error ? err.message : String(err)
     })
     return
-  }
-  session.streaming = false
-  if (session.controller.signal.aborted || !extractAiData(full).markdown) {
-    popupSend(CH.AI_ERROR, { lookupId, message: session.controller.signal.aborted ? '已取消' : '模型未返回正文' })
-    return
+  } finally {
+    endExplanation(text, controller)
+    session.controller = null
   }
   console.log(
     `[ai] 完成 总耗时 ${Date.now() - t0}ms 输出 ${full.length} 字符 (${provider.name}/${model})`
   )
-  finishStream(session, full, isInitial, force)
 }
 
 function finishStream(
   session: LookupSession,
-  full: string,
-  isInitial: boolean,
-  regenerate = false
+  markdown: string,
+  structured: StructuredData | null,
+  regenerate: boolean,
+  question?: string
 ): void {
-  const { markdown, data } = extractAiData(full)
-  // 只有首答才接受结构化数据：追问的回答不能覆盖词条已有的卡片数据
-  // （追问模式下系统提示已明确要求不输出 AI_DATA，这里再兜一层）
-  const structured: StructuredData | null = isInitial ? sanitizeStructured(data) : null
-
-  const preExisting = session.entryId ? getEntryById(session.entryId) : null
-  // 句中释义的正文是针对特定句子的解释，不作为词条的通用讲解缓存（下次双击同词应为新一轮句中释义）
-  const cacheMarkdown = isInitial && !session.context
-  let finalEntry = preExisting
-  if (isInitial && markdown) {
+  const existing = session.entryId === null ? null : requireCurrentEntry(session.entryId, session.text)
+  let finalEntry = existing
+  if (question) {
+    if (!existing) throw new Error('词条不存在，请重新查询。')
+    addEntryChat(existing.id, question, markdown)
+    broadcast(CH.ENTRIES_CHANGED, { chatEntryId: existing.id })
+  } else {
     const type = structured?.type === 'word' || structured?.type === 'sentence'
       ? structured.type
       : session.kind === 'word' || session.kind === 'zh_word' ? 'word' : 'sentence'
     finalEntry ??= upsertLookup({ text: session.text, type, source: session.source, context: session.context })
-    finalEntry = saveStructured(finalEntry.id, structured, cacheMarkdown ? markdown : undefined, session.context) ?? finalEntry
+    // 句中释义只属于原句，不覆盖词条的通用讲解正文。
+    finalEntry = saveStructured(finalEntry.id, structured, session.context ? undefined : markdown, session.context) ?? finalEntry
     session.entryId = finalEntry.id
-    session.isStarred = finalEntry.isStarred
+    if (existing && (regenerate || existing.lookupCount === 0)) incrementLookupCount(finalEntry.id)
+    notifyLookupEntry(finalEntry.id, finalEntry)
   }
-
-  // 记入会话历史（供追问）
-  if (session.messages.length > 0 && markdown) {
-    session.messages.push({ role: 'assistant', content: markdown })
-  }
-
-  // 追问轮次同步落库：弹窗里的提问与回答写入生词本的「追问 AI」记录（同一份对话，两端可见）
-  if (!isInitial && markdown && session.entryId) {
-    const last = [...session.messages].reverse().find((m) => m.role === 'user')
-    // ChatMessage.content 类型上允许图片分片（仅截图 OCR 那次独立调用在用，不进会话），
-    // 查询会话的用户消息实际恒为文本；此守卫只为满足类型检查
-    const q = typeof last?.content === 'string' ? last.content : undefined
-    if (q) addEntryChat(session.entryId, q, markdown)
-  }
-
-  // 重新生成也是一次真实查询：+1（本流内新建的词条已由 upsertLookup 计过）
-  if ((regenerate || (isInitial && preExisting?.lookupCount === 0 && markdown)) && preExisting && finalEntry) {
-    finalEntry = incrementLookupCount(finalEntry.id) ?? finalEntry
-  }
-
-  // 词条可能新建/更新/追问追加：通知生词本等界面刷新
-  broadcast(CH.ENTRIES_CHANGED)
 
   const payload: AiDonePayload = {
     lookupId: session.id,
@@ -441,10 +471,7 @@ function finishStream(
 
 /** 追问 */
 export async function followUp(lookupId: string, question: string): Promise<void> {
-  const session = sessions.get(lookupId)
-  if (!session || !question.trim()) return
-  session.messages.push({ role: 'user', content: question.trim() })
-  await runAi(lookupId)
+  if (question.trim()) await runAi(lookupId, false, question.trim())
 }
 
 export function abortAi(lookupId: string): void {
@@ -456,18 +483,18 @@ export function starCurrent(
   lookupId: string, meaning?: string
 ): { starred: boolean; entryId: number | null } {
   const session = sessions.get(lookupId)
-  if (!session) return { starred: false, entryId: null }
+  if (!session) throw new Error('查询已过期，请重新查询。')
   const text = session.text.trim()
   if (!text) return { starred: false, entryId: session.entryId }
-  let entry = session.entryId ? getEntryById(session.entryId) : null
+  let entry = session.entryId === null ? findEntryByText(text) : requireCurrentEntry(session.entryId, text)
   if (!entry) {
     entry = upsertLookup({
       text,
       type: session.kind === 'sentence' || session.kind === 'zh_sentence' ? 'sentence' : 'word',
       source: session.source
     })
-    session.entryId = entry.id
   }
+  session.entryId = entry.id
   const manual = meaning?.trim()
   if (manual && manual.length <= 500 && !session.matches.length) {
     session.matches.push({ word: text, meaning: manual, source: '生词本' })
@@ -481,9 +508,8 @@ export function starCurrent(
     })
   }
   const updated = setStarred(entry.id, next)
-  session.isStarred = next
-  broadcast(CH.ENTRIES_CHANGED)
-  return { starred: session.isStarred, entryId: updated?.id ?? entry.id }
+  notifyLookupEntry(entry.id, updated)
+  return { starred: next, entryId: entry.id }
 }
 
 /** 弹窗手动输入查询（未抓到选中文本时的手动模式） */
@@ -491,10 +517,6 @@ export function lookupTextFromRenderer(text: string): void {
   const t = text.trim()
   if (!t || t.length > 500) return
   startLookup({ text: t, source: 'manual' })
-}
-
-export function unstarEntry(entryId: number): void {
-  setStarred(entryId, false)
 }
 
 /** 重名时不能直接修改主键所指的记录，也不能把历史静默合并到另一条。 */
@@ -507,9 +529,13 @@ export function updateLookupText(
   const session = sessions.get(lookupId)
   if (!session) return { ok: false, entryId: null, message: '会话不存在' }
   if (t === session.text) return { ok: true, entryId: session.entryId }
+  if (session.entryId !== null && getEntryById(session.entryId)?.text !== session.text) {
+    return { ok: false, entryId: null, message: '原词条已删除或更改，请重新查询。' }
+  }
   if (findTextDuplicate(t, session.entryId ?? -1)) {
     return { ok: false, entryId: session.entryId, message: '已有同名词条，未修改任何记录。' }
   }
+  session.controller?.abort()
   session.text = t
   session.matches = books.lookup(t, getSettings().activeBook)
   session.kind = isZhContent(t)
@@ -520,16 +546,8 @@ export function updateLookupText(
       ? 'word'
       : 'sentence'
   if (session.entryId) {
-    updateEntryText(session.entryId, t)
-  } else if (session.streaming || session.cachedMarkdown) {
-    // 讲解还没落库：按修正文本直接建/命中词条
-    session.entryId = upsertLookup({
-      text: t,
-      type: session.kind === 'word' || session.kind === 'zh_word' ? 'word' : 'sentence',
-      source: session.source
-    }).id
+    notifyLookupEntry(session.entryId, updateEntryText(session.entryId, t))
   }
-  broadcast(CH.ENTRIES_CHANGED)
   return { ok: true, entryId: session.entryId }
 }
 
@@ -569,7 +587,7 @@ export async function relookupEntry(
 
   const settings = getSettings()
   const model = provider.chatModel
-  const controller = new AbortController()
+  const controller = beginExplanation(entry.text)
   relookupStreams.set(relookupId, { controller, sender })
   let full = ''
   let firstChunk = 0
@@ -588,6 +606,14 @@ export async function relookupEntry(
       full += delta
       relookupSend(sender, CH.ENTRY_RELOOKUP_CHUNK, { relookupId, delta })
     }
+    controller.signal.throwIfAborted()
+    requireCurrentEntry(entryId, entry.text)
+    const { markdown, data } = extractAiData(full)
+    if (!markdown) throw new Error('模型未返回正文')
+    saveStructured(entryId, sanitizeStructured(data), markdown)
+    const refreshed = incrementLookupCount(entryId)
+    broadcast(CH.ENTRIES_CHANGED)
+    relookupSend(sender, CH.ENTRY_RELOOKUP_DONE, { relookupId, entry: refreshed, markdown })
   } catch (err) {
     relookupSend(sender, CH.ENTRY_RELOOKUP_ERROR, {
       relookupId,
@@ -600,30 +626,12 @@ export async function relookupEntry(
     })
     return
   } finally {
+    endExplanation(entry.text, controller)
     relookupStreams.delete(relookupId)
   }
   console.log(
     `[ai] 完成 总耗时 ${Date.now() - t0}ms 输出 ${full.length} 字符 (${provider.name}/${model})`
   )
-
-  const { markdown, data } = extractAiData(full)
-  if (controller.signal.aborted || !markdown) {
-    relookupSend(sender, CH.ENTRY_RELOOKUP_ERROR, { relookupId, message: controller.signal.aborted ? '已取消' : '模型未返回正文' })
-    return
-  }
-  const saved = saveStructured(entryId, sanitizeStructured(data), markdown)
-  if (!saved) {
-    relookupSend(sender, CH.ENTRY_RELOOKUP_ERROR, { relookupId, message: '词条已被删除' })
-    return
-  }
-  // 重查就是一次真实查询：讲解覆盖为最新结果，查词次数 +1
-  const refreshed = incrementLookupCount(saved.id) ?? saved
-  broadcast(CH.ENTRIES_CHANGED)
-  relookupSend(sender, CH.ENTRY_RELOOKUP_DONE, {
-    relookupId,
-    entry: refreshed,
-    markdown
-  })
 }
 
 export function abortRelookup(relookupId: string): void {

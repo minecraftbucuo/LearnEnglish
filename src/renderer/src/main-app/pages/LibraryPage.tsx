@@ -272,6 +272,9 @@ function EntryDetail({
     setRelookup(null)
     editingRef.current = false // 切换词条：退出文本编辑态
     setEditingText(false)
+    return window.api.onEntriesChanged((change) => {
+      if (change?.chatEntryId === entry.id) void window.api.entryChatList(entry.id).then(setChats)
+    })
   }, [entry.id])
 
   useEffect(() => {
@@ -284,7 +287,7 @@ function EntryDetail({
       window.api.onChatDone(({ chatId, chat }) => {
         setPending((p) => (p && p.chatId === chatId ? null : p))
         // 只追加到当前正在查看的词条；否则已存库，切回时自然加载
-        if (chat.entryId === entryIdRef.current) setChats((cs) => [...cs, chat])
+        if (chat.entryId === entryIdRef.current) setChats((cs) => cs.some((c) => c.id === chat.id) ? cs : [...cs, chat])
       }),
       window.api.onChatError(({ chatId, message }) => {
         setPending((p) => (p && p.chatId === chatId ? { ...p, error: message } : p))

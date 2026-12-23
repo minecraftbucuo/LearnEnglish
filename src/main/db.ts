@@ -284,6 +284,14 @@ export function getEntryById(id: number): Entry | null {
   return r ? rowToEntry(r) : null
 }
 
+/** 异步查询只允许回写原记录。删除后重新添加同名词条，也不是同一条。 */
+export function requireCurrentEntry(id: number, text: string): Entry {
+  const entry = getEntryById(id)
+  if (!entry) throw new Error('词条已被删除，请重新查询。')
+  if (entry.text !== text) throw new Error('词条内容已更改，请重新查询。')
+  return entry
+}
+
 export function findEntryByText(text: string): Entry | null {
   const r = db
     .prepare("SELECT * FROM entries WHERE text = ? ORDER BY source = 'image', id LIMIT 1")

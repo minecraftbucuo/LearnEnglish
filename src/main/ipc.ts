@@ -21,6 +21,7 @@ import {
   getReviewStats,
   listEntries,
   listEntryChats,
+  requireCurrentEntry,
   setMastered,
   setNote,
   setSuspended,
@@ -53,6 +54,7 @@ import {
   createNestedLookup,
   followUp,
   lookupTextFromRenderer,
+  notifyLookupEntry,
   relookupEntry,
   runAi,
   starCurrent,
@@ -101,7 +103,7 @@ export function registerIpc(): void {
     const entry = getEntryById(id)
     if (!entry) return null
     const updated = setStarred(id, !entry.isStarred)
-    broadcast(CH.ENTRIES_CHANGED)
+    notifyLookupEntry(id, updated)
     return updated
   })
   ipcMain.handle(CH.ENTRY_TOGGLE_SUSPEND, (_e, id: number) => {
@@ -112,9 +114,8 @@ export function registerIpc(): void {
     return updated
   })
   ipcMain.handle(CH.ENTRY_DELETE, (_e, id: number) => {
-    const result = deleteEntry(id)
-    broadcast(CH.ENTRIES_CHANGED)
-    return result
+    deleteEntry(id)
+    notifyLookupEntry(id, null)
   })
   ipcMain.handle(CH.ENTRY_UPDATE_TEXT, (_e, id: number, text: string) => {
     const t = String(text ?? '').trim()
@@ -122,7 +123,7 @@ export function registerIpc(): void {
     if (findTextDuplicate(t, id)) return { ok: false as const, message: '已有同名词条，未修改任何记录。' }
     const entry = updateEntryText(id, t)
     if (!entry) return { ok: false as const, message: '词条不存在' }
-    broadcast(CH.ENTRIES_CHANGED)
+    notifyLookupEntry(id, entry)
     return { ok: true as const, entry }
   })
   ipcMain.handle(CH.ENTRY_SET_MASTERED, (_e, id: number, mastered: boolean) => {
@@ -181,7 +182,10 @@ export function registerIpc(): void {
           full += delta
           if (!e.sender.isDestroyed()) e.sender.send(CH.ENTRY_CHAT_CHUNK, { chatId, delta })
         }
-        const pair = addEntryChat(entryId, q, full.trim() || '（模型未返回内容）')
+        controller.signal.throwIfAborted()
+        requireCurrentEntry(entryId, entry.text)
+        if (!full.trim()) throw new Error('模型未返回正文')
+        const pair = addEntryChat(entryId, q, full.trim())
         if (!e.sender.isDestroyed()) e.sender.send(CH.ENTRY_CHAT_DONE, { chatId, chat: pair })
       } catch (err) {
         const msg =
