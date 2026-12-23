@@ -60,6 +60,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          # 按提交检出，避免 checkout 用提交 SHA 覆盖本地附注标签，丢失发布说明。
+          ref: ${{ github.sha }}
           fetch-depth: 0
           persist-credentials: false
 
@@ -75,6 +77,9 @@ jobs:
             const ref = 'refs/tags/' + tag
             const [kind, name, notes] = git('for-each-ref',
               '--format=%(objecttype)%00%(subject)%00%(contents:body)', ref).split('\0')
+            if (!kind || (retry && kind !== 'tag')) {
+              throw new Error('未读取到原版本标签，无法确认发布授权。')
+            }
             const marker = '\n\nRelease: publish'
             if (kind !== 'tag' || !notes?.endsWith(marker)) {
               core.info('没有明确的正式发布指令，保留草稿。')
@@ -107,4 +112,7 @@ jobs:
               ...context.repo, release_id: release.id, name, body,
               draft: false, prerelease: false, make_latest: 'true'
             })
+            if (result.data.draft || result.data.prerelease || result.data.tag_name !== tag) {
+              throw new Error('GitHub 未确认正式版发布。')
+            }
             core.info('正式版已发布：' + result.data.html_url)
