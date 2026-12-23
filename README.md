@@ -204,7 +204,7 @@ pnpm dev         # 开发模式（主进程热重启 + 渲染进程 HMR）
 pnpm typecheck   # 类型检查
 pnpm test        # 隔离数据库及业务逻辑测试
 pnpm build       # 构建产物
-pnpm dist        # 打包：Windows 出 NSIS 安装包，Linux 出 AppImage（输出到 dist/）
+pnpm dist        # 直接输出到 dist/，每个平台只保留本次安装包及更新文件，不另建备份目录
 ```
 
 开发环境与发布流程对齐：Node.js 22、pnpm 12；Windows 10/11 或 Linux x64（X11 / KDE Wayland）。

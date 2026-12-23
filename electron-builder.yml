@@ -7,6 +7,8 @@ publish:
   releaseType: draft
 directories:
   buildResources: build
+  output: dist
+afterAllArtifactBuild: ./scripts/clean-dist.mjs
 files:
   - out/**
   - package.json
