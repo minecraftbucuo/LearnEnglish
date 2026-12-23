@@ -49,6 +49,7 @@ jobs:
 
       - run: pnpm typecheck
       - run: pnpm test
+        timeout-minutes: 3
 
       - run: pnpm run dist --publish always
         env:
